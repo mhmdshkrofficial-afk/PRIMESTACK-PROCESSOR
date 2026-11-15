@@ -19,4 +19,32 @@
     <string name="pref_server_url">pref_server_url</string>
     <string name="pref_terminal_id">pref_terminal_id</string>
     <string name="pref_currency">pref_currency</string>
+    <string name="pref_mcc">pref_mcc</string>
+    <string name="label_merchant_category">Merchant Category (MCC)</string>
+    <string-array name="mcc_codes">
+        <item>7011</item>
+        <item>4722</item>
+        <item>7512</item>
+        <item>4111</item>
+        <item>5812</item>
+        <item>5814</item>
+        <item>5541</item>
+        <item>5311</item>
+        <item>5411</item>
+        <item>5912</item>
+        <item>5999</item>
+    </string-array>
+    <string-array name="mcc_labels">
+        <item>7011 · Lodging (Hotels, Motels, Resorts)</item>
+        <item>4722 · Travel Agencies &amp; Tour Operators</item>
+        <item>7512 · Automobile Rental Agency</item>
+        <item>4111 · Transportation — Commuter Passenger</item>
+        <item>5812 · Eating Places, Restaurants</item>
+        <item>5814 · Fast Food Restaurants</item>
+        <item>5541 · Service Stations</item>
+        <item>5311 · Department Stores</item>
+        <item>5411 · Grocery Stores, Supermarkets</item>
+        <item>5912 · Drug Stores, Pharmacies</item>
+        <item>5999 · Miscellaneous / Specialty Retail</item>
+    </string-array>
 </resources>

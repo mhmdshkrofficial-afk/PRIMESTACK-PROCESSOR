@@ -101,6 +101,12 @@ class StripeGateway {
             intentParams.metadata.customer_name = customerContext.name;
         }
 
+        // Merchant Category Code — surfaced on the Stripe PaymentIntent so the
+        // merchant's category (e.g. 7011 = Lodging/Hotels) is preserved.
+        if (customerContext.mcc) {
+            intentParams.metadata.mcc = String(customerContext.mcc);
+        }
+
         const paymentIntent = await this.stripe.paymentIntents.create(intentParams);
 
         console.log(`[STRIPE] Payment Intent created: ${paymentIntent.id} | ${businessName} | ${amountNum} ${currency}`);

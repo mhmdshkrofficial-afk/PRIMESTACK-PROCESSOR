@@ -69,6 +69,25 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- Merchant category (MCC) selector -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/label_merchant_category"
+        android:textColor="#94A3B8"
+        android:textSize="12sp"
+        android:layout_marginBottom="4dp" />
+
+    <Spinner
+        android:id="@+id/spinnerMcc"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:background="#1E293B"
+        android:layout_marginBottom="12dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:popupBackground="#1E293B" />
+
     <!-- Currency selector -->
     <Spinner
         android:id="@+id/spinnerCurrency"

@@ -2,6 +2,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
+const mccCatalog = require('./mcc');
 
 /**
  * Database Integration Module
@@ -71,7 +72,9 @@ class PaymentDatabase {
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 processing_time_ms INTEGER,
                 gpu_processed BOOLEAN DEFAULT 0,
-                encrypted BOOLEAN DEFAULT 0
+                encrypted BOOLEAN DEFAULT 0,
+                entry_mode TEXT DEFAULT 'manual',
+                mcc TEXT
             )
         `);
 
@@ -86,6 +89,7 @@ class PaymentDatabase {
                 account_holder TEXT,
                 merchant_name TEXT NOT NULL,
                 auto_payout BOOLEAN DEFAULT 0,
+                mcc TEXT DEFAULT '7011',
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
@@ -168,8 +172,9 @@ class PaymentDatabase {
      * @returns {Object} Inserted transaction
      */
     insertTransaction(transaction) {
-        // Try inserting with entry_mode; fall back gracefully if the column doesn't exist yet
-        // (the migration adds it at startup, but tests may run against a fresh DB)
+        // Try inserting with entry_mode + mcc; fall back gracefully if the columns
+        // don't exist yet (the migration adds them at startup, but tests may run
+        // against a fresh DB)
         let stmt;
         try {
             stmt = this.db.prepare(`
@@ -177,8 +182,8 @@ class PaymentDatabase {
                     id, card_type, last_four, amount, currency, status,
                     response_code, settlement_status, merchant_account,
                     payment_intent_id, gateway_provider, processing_time_ms,
-                    gpu_processed, encrypted, entry_mode
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    gpu_processed, encrypted, entry_mode, mcc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `);
 
             stmt.run(
@@ -196,7 +201,8 @@ class PaymentDatabase {
                 transaction.processingTimeMs || null,
                 transaction.gpuProcessed ? 1 : 0,
                 transaction.encrypted ? 1 : 0,
-                transaction.entryMode || 'manual'
+                transaction.entryMode || 'manual',
+                transaction.mcc || null
             );
         } catch (_) {
             // Column may not exist on first boot before migrations run — insert without it
@@ -350,7 +356,9 @@ class PaymentDatabase {
             gpuProcessed: row.gpu_processed === 1,
             encrypted: row.encrypted === 1,
             entryMode: row.entry_mode || 'manual',
-            isContactless: ['07', '91', '10'].includes(row.entry_mode)
+            isContactless: ['07', '91', '10'].includes(row.entry_mode),
+            mcc: row.mcc || null,
+            mccLabel: row.mcc ? mccCatalog.getLabel(row.mcc) : null
         };
     }
 
@@ -376,7 +384,7 @@ class PaymentDatabase {
             const stmt = this.db.prepare(`
                 UPDATE merchants 
                 SET iban = ?, swift = ?, bank_name = ?, account_holder = ?, 
-                    merchant_name = ?, auto_payout = ?, updated_at = CURRENT_TIMESTAMP
+                    merchant_name = ?, auto_payout = ?, mcc = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE account_number = ?
             `);
             stmt.run(
@@ -386,14 +394,15 @@ class PaymentDatabase {
                 merchant.accountHolder || null,
                 merchant.merchantName,
                 merchant.autoPayout ? 1 : 0,
+                mccCatalog.resolve(merchant.mcc, existing.mcc || mccCatalog.DEFAULT_MCC),
                 merchant.accountNumber
             );
         } else {
             const stmt = this.db.prepare(`
                 INSERT INTO merchants (
                     id, account_number, iban, swift, bank_name, 
-                    account_holder, merchant_name, auto_payout
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    account_holder, merchant_name, auto_payout, mcc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             `);
             stmt.run(
                 `MERCH_${Date.now()}`,
@@ -403,7 +412,8 @@ class PaymentDatabase {
                 merchant.bankName || null,
                 merchant.accountHolder || null,
                 merchant.merchantName,
-                merchant.autoPayout ? 1 : 0
+                merchant.autoPayout ? 1 : 0,
+                mccCatalog.resolve(merchant.mcc, mccCatalog.DEFAULT_MCC)
             );
         }
 

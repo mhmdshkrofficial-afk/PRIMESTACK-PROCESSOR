@@ -1,0 +1,21 @@
+# Android build output
+build/
+app/build/
+
+# Gradle
+.gradle/
+
+# Machine-specific SDK path
+local.properties
+
+# Release signing — NEVER commit these
+keystore.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/

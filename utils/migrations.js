@@ -105,6 +105,29 @@ function runMigrations(db) {
         console.log('[MIGRATIONS] Added entry_mode column to offline_queue');
     } catch (_) { /* column already exists — ignore */ }
 
+    // ── Merchant Category Code (MCC) support ──────────────────────────────────
+    // Stored on transactions and merchants; carried in ISO8583 Field 18.
+    // Default 7011 = Lodging (Hotels, Motels, Resorts) for the POS app.
+    try {
+        db.exec(`ALTER TABLE transactions ADD COLUMN mcc TEXT`);
+        console.log('[MIGRATIONS] Added mcc column to transactions');
+    } catch (_) { /* column already exists — ignore */ }
+
+    try {
+        db.exec(`ALTER TABLE merchants ADD COLUMN mcc TEXT DEFAULT '7011'`);
+        console.log('[MIGRATIONS] Added mcc column to merchants');
+    } catch (_) { /* column already exists — ignore */ }
+
+    try {
+        db.exec(`ALTER TABLE ps_merchants ADD COLUMN mcc TEXT DEFAULT '7011'`);
+        console.log('[MIGRATIONS] Added mcc column to ps_merchants');
+    } catch (_) { /* column already exists — ignore */ }
+
+    try {
+        db.exec(`ALTER TABLE offline_queue ADD COLUMN mcc TEXT`);
+        console.log('[MIGRATIONS] Added mcc column to offline_queue');
+    } catch (_) { /* column already exists — ignore */ }
+
     // NFC tap sessions table — tracks active tap interactions from POS terminals
     db.exec(`
         CREATE TABLE IF NOT EXISTS nfc_tap_sessions (
@@ -117,6 +140,7 @@ function runMigrations(db) {
             card_brand      TEXT,
             amount          REAL,
             currency        TEXT DEFAULT 'USD',
+            mcc             TEXT,
             cryptogram      TEXT,
             transaction_id  TEXT,
             status          TEXT NOT NULL DEFAULT 'pending',
@@ -125,6 +149,12 @@ function runMigrations(db) {
             completed_at    TIMESTAMP
         )
     `);
+
+    // Add mcc to nfc_tap_sessions for databases created before MCC support
+    try {
+        db.exec(`ALTER TABLE nfc_tap_sessions ADD COLUMN mcc TEXT`);
+        console.log('[MIGRATIONS] Added mcc column to nfc_tap_sessions');
+    } catch (_) { /* column already exists — ignore */ }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_nfc_tap_sessions_terminal ON nfc_tap_sessions(terminal_id)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_nfc_tap_sessions_status ON nfc_tap_sessions(status)`);
 

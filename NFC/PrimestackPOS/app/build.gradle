@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+// Optional release signing — create keystore.properties (see keystore.properties.example).
+// If the file is absent, release builds are produced unsigned.
+def keystorePropsFile = rootProject.file("keystore.properties")
+def hasKeystore = keystorePropsFile.exists()
+
 android {
     namespace 'com.primestack.pos'
     compileSdk 34
@@ -14,7 +19,7 @@ android {
         versionName "1.0.0"
 
         // Override server URL at build time:
-        //   ./gradlew assembleRelease -PserverUrl=https://your-server.com
+        //   gradlew assembleRelease -PserverUrl=https://your-server.com
         def serverUrl = project.findProperty("serverUrl") ?: "http://10.0.2.2:6001"
         buildConfigField "String", "SERVER_BASE_URL", "\"${serverUrl}\""
 
@@ -26,11 +31,27 @@ android {
         viewBinding true
     }
 
+    signingConfigs {
+        if (hasKeystore) {
+            release {
+                def props = new Properties()
+                keystorePropsFile.withInputStream { props.load(it) }
+                storeFile rootProject.file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
         debug {
             applicationIdSuffix ".debug"
@@ -44,17 +65,16 @@ android {
 }
 
 dependencies {
-    // ACS Smart Card SDK
-    implementation files('../acssmc-1.1.7-android12-20240216/ReaderTest/app/libs/acssmc-1.1.7.aar')
+    // ACS Smart Card SDK (AAR lives one level above the PrimestackPOS project)
+    implementation files('../../acssmc-1.1.7-android12-20240216/ReaderTest/app/libs/acssmc-1.1.7.aar')
 
     // AndroidX
-    implementation 'androidx.core:core:1.12.0'
+    implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
 
-    // HTTP client (bundled — no extra dependency needed for simple HTTP)
-    // We use HttpURLConnection from the standard Android SDK
+    // HTTP uses HttpURLConnection from the standard Android SDK — no extra dependency.
 
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'

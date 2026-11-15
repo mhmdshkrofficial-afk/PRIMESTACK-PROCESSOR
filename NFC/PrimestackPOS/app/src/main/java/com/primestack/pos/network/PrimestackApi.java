@@ -26,6 +26,9 @@ public class PrimestackApi {
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS    = 30_000;
 
+    /** Default Merchant Category Code — Lodging / Hotels / Motels / Resorts (ISO 18245). */
+    public static final String DEFAULT_MCC = "7011";
+
     private final String mBaseUrl;
     private final String mMerchantKey; // ps_sec_ key for /api/v1 endpoints
 
@@ -45,6 +48,8 @@ public class PrimestackApi {
         public String status;           // "Approved" / "Declined"
         public String message;
         public String entryModeLabel;
+        public String mcc;              // Merchant Category Code echoed back by server
+        public String mccLabel;         // Human-readable MCC label
         public long processingTimeMs;
         public String rawJson;
 
@@ -69,6 +74,7 @@ public class PrimestackApi {
      * @param entryMethod  "nfc" | "msd" | "apple_pay" | "google_pay"
      * @param terminalId   POS terminal identifier
      * @param cryptogram   EMV Application Cryptogram (hex), may be null
+     * @param mcc          Merchant Category Code (e.g. "7011" = hotel/lodging)
      */
     public ApiResult processNfcPayment(
             String cardNumber,
@@ -79,7 +85,8 @@ public class PrimestackApi {
             String currency,
             String entryMethod,
             String terminalId,
-            String cryptogram
+            String cryptogram,
+            String mcc
     ) {
         try {
             JSONObject body = new JSONObject();
@@ -90,6 +97,7 @@ public class PrimestackApi {
             body.put("amount",      amount);
             body.put("currency",    currency);
             body.put("entryMethod", entryMethod != null ? entryMethod : "nfc");
+            body.put("mcc",         (mcc != null && !mcc.isEmpty()) ? mcc : DEFAULT_MCC);
             if (terminalId != null) body.put("terminalId", terminalId);
             if (cryptogram  != null) body.put("cryptogram", cryptogram);
 
@@ -116,7 +124,8 @@ public class PrimestackApi {
             String currency,
             String entryMethod,
             String terminalId,
-            String offlineRef
+            String offlineRef,
+            String mcc
     ) {
         try {
             JSONObject body = new JSONObject();
@@ -126,6 +135,7 @@ public class PrimestackApi {
             body.put("amount",        amount);
             body.put("currency",      currency);
             body.put("entry_mode",    entryMethod);
+            body.put("mcc",           (mcc != null && !mcc.isEmpty()) ? mcc : DEFAULT_MCC);
             if (terminalId != null)  body.put("terminal_id",  terminalId);
             if (offlineRef  != null) body.put("offline_ref",  offlineRef);
 
@@ -226,6 +236,8 @@ public class PrimestackApi {
             result.status         = json.optString("status", null);
             result.message        = json.optString("message", null);
             result.entryModeLabel = json.optString("entryModeLabel", null);
+            result.mcc            = json.optString("mcc", null);
+            result.mccLabel       = json.optString("mccLabel", null);
             result.processingTimeMs = json.optLong("processingTimeMs", 0);
         } catch (Exception e) {
             result.success = false;

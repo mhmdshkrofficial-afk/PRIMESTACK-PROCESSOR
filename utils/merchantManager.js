@@ -6,6 +6,7 @@
 
 const crypto = require('crypto');
 const database = require('./database');
+const mccCatalog = require('./mcc');
 
 class MerchantManager {
 
@@ -47,7 +48,8 @@ class MerchantManager {
             offlineLimit = 500,        // max single offline transaction
             offlineDailyLimit = 2000,  // max total offline per day
             contactName,
-            phone
+            phone,
+            mcc = mccCatalog.DEFAULT_MCC   // Merchant Category Code (e.g. 7011 = hotel/lodging)
         } = data;
 
         if (!businessName || !email) {
@@ -63,16 +65,17 @@ class MerchantManager {
         const merchantId = 'MERCH_' + crypto.randomBytes(8).toString('hex').toUpperCase();
         const publishableKey = this.generatePublishableKey();
         const secretKey = this.generateSecretKey();
+        const resolvedMcc = mccCatalog.resolve(mcc, mccCatalog.DEFAULT_MCC);
 
         const stmt = database.db.prepare(`
             INSERT INTO ps_merchants (
                 id, business_name, email, country, currency,
                 platform_fee_percent, offline_enabled, offline_limit,
-                offline_daily_limit, contact_name, phone,
+                offline_daily_limit, contact_name, phone, mcc,
                 publishable_key_hash, secret_key_hash,
                 publishable_key_preview, secret_key_preview,
                 status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         `);
 
         stmt.run(
@@ -87,6 +90,7 @@ class MerchantManager {
             offlineDailyLimit,
             contactName || null,
             phone || null,
+            resolvedMcc,
             this._hashKey(publishableKey),
             this._hashKey(secretKey),
             publishableKey.substring(0, 14) + '...',  // preview only
@@ -104,6 +108,8 @@ class MerchantManager {
             offlineEnabled,
             offlineLimit,
             offlineDailyLimit,
+            mcc: resolvedMcc,
+            mccLabel: mccCatalog.getLabel(resolvedMcc),
             status: 'active',
             keys: {
                 publishableKey,   // ps_pub_xxxx  — give this to merchant for their app
@@ -140,7 +146,9 @@ class MerchantManager {
             offlineEnabled: merchant.offline_enabled === 1,
             offlineLimit: merchant.offline_limit,
             offlineDailyLimit: merchant.offline_daily_limit,
-            platformFeePercent: merchant.platform_fee_percent
+            platformFeePercent: merchant.platform_fee_percent,
+            mcc: merchant.mcc || mccCatalog.DEFAULT_MCC,
+            mccLabel: mccCatalog.getLabel(merchant.mcc || mccCatalog.DEFAULT_MCC)
         };
     }
 
@@ -171,7 +179,9 @@ class MerchantManager {
             offlineEnabled: merchant.offline_enabled === 1,
             offlineLimit: merchant.offline_limit,
             offlineDailyLimit: merchant.offline_daily_limit,
-            platformFeePercent: merchant.platform_fee_percent
+            platformFeePercent: merchant.platform_fee_percent,
+            mcc: merchant.mcc || mccCatalog.DEFAULT_MCC,
+            mccLabel: mccCatalog.getLabel(merchant.mcc || mccCatalog.DEFAULT_MCC)
         };
     }
 
@@ -245,7 +255,7 @@ class MerchantManager {
     listMerchants(filters = {}) {
         let query = `
             SELECT id, business_name, email, country, currency, status,
-                   platform_fee_percent, offline_enabled, offline_limit,
+                   platform_fee_percent, offline_enabled, offline_limit, mcc,
                    publishable_key_preview, secret_key_preview,
                    created_at, updated_at
             FROM ps_merchants WHERE 1=1
@@ -275,7 +285,7 @@ class MerchantManager {
         const allowed = [
             'business_name', 'country', 'currency', 'platform_fee_percent',
             'offline_enabled', 'offline_limit', 'offline_daily_limit',
-            'contact_name', 'phone', 'status'
+            'contact_name', 'phone', 'status', 'mcc'
         ];
 
         const fields = [];

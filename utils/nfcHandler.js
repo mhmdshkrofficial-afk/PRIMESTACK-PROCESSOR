@@ -16,6 +16,7 @@
 
 const ISO8583Sim = require('./isoSim');
 const { validateCard } = require('./cardValidator');
+const mccCatalog = require('./mcc');
 
 // ── Entry mode constants ─────────────────────────────────────────────────────
 const ENTRY_MODES = {
@@ -123,6 +124,7 @@ function validateNFCData(tapData) {
             cvv:       tapData.cvv       || null,
             entryMode,
             entryModeLabel: ENTRY_MODE_LABELS[entryMode] || 'NFC Tap',
+            mcc:          mccCatalog.resolve(tapData.mcc, null) || null,  // Merchant Category Code (ISO8583 F18)
             isToken,
             terminalId:   tapData.terminalId   || null,
             deviceId:     tapData.deviceId     || null,
@@ -162,6 +164,7 @@ function buildNFCISO8583Message(normalisedData) {
 
     // Append NFC-specific fields
     const nfcFields = [
+        normalisedData.mcc ? `F18:${normalisedData.mcc}` : null,     // Merchant Type (MCC)
         `F22:${normalisedData.entryMode}`,                            // POS Entry Mode
         normalisedData.terminalId ? `F41:${normalisedData.terminalId}` : null,  // Card Acceptor Terminal ID
         normalisedData.cryptogram ? `F55:${normalisedData.cryptogram}` : null,  // EMV Data / Cryptogram
@@ -185,6 +188,7 @@ function parseNFCISO8583Message(message) {
     parts.forEach(part => {
         const [key, value] = part.split(':');
         switch (key) {
+            case 'F18': base.mcc          = value; break;
             case 'F22': base.entryMode      = value; break;
             case 'F41': base.terminalId     = value; break;
             case 'F55': base.cryptogram     = value; break;
@@ -194,6 +198,7 @@ function parseNFCISO8583Message(message) {
 
     // Annotate with human-readable label
     base.entryModeLabel = ENTRY_MODE_LABELS[base.entryMode] || 'Unknown';
+    base.mccLabel = base.mcc ? mccCatalog.getLabel(base.mcc) : null;
 
     return base;
 }

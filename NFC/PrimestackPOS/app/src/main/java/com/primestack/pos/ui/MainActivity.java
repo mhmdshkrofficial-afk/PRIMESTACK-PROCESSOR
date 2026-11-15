@@ -52,6 +52,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     private View readerStatusDot;
     private com.google.android.material.textfield.TextInputEditText etAmount;
     private Spinner spinnerCurrency;
+    private Spinner spinnerMcc;
     private TextView tvTapStatus;
     private TextView tvCardInfo;
     private TextView tvResult;
@@ -81,6 +82,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
         bindViews();
         setupCurrencySpinner();
+        setupMccSpinner();
         setupClickListeners();
 
         mReaderManager = AcsReaderManager.getInstance(this);
@@ -107,6 +109,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         readerStatusDot = findViewById(R.id.readerStatusDot);
         etAmount        = findViewById(R.id.etAmount);
         spinnerCurrency = findViewById(R.id.spinnerCurrency);
+        spinnerMcc      = findViewById(R.id.spinnerMcc);
         tvTapStatus     = findViewById(R.id.tvTapStatus);
         tvCardInfo      = findViewById(R.id.tvCardInfo);
         tvResult        = findViewById(R.id.tvResult);
@@ -129,6 +132,34 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         for (int i = 0; i < currencies.length; i++) {
             if (currencies[i].equals(saved)) { spinnerCurrency.setSelection(i); break; }
         }
+    }
+
+    /**
+     * Merchant Category Code selector. Defaults to 7011 — Lodging (Hotels).
+     */
+    private void setupMccSpinner() {
+        final String[] mccCodes  = getResources().getStringArray(R.array.mcc_codes);
+        final String[] mccLabels = getResources().getStringArray(R.array.mcc_labels);
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, mccLabels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerMcc.setAdapter(adapter);
+
+        // Restore last-used category (default: 7011 hotel/lodging)
+        String saved = mPrefs.getString(getString(R.string.pref_mcc),
+                PrimestackApi.DEFAULT_MCC);
+        for (int i = 0; i < mccCodes.length; i++) {
+            if (mccCodes[i].equals(saved)) { spinnerMcc.setSelection(i); break; }
+        }
+    }
+
+    /** Currently selected MCC code, falling back to 7011. */
+    private String selectedMcc() {
+        int pos = spinnerMcc != null ? spinnerMcc.getSelectedItemPosition() : 0;
+        String[] mccCodes = getResources().getStringArray(R.array.mcc_codes);
+        if (pos < 0 || pos >= mccCodes.length) return PrimestackApi.DEFAULT_MCC;
+        return mccCodes[pos];
     }
 
     private void setupClickListeners() {
@@ -360,6 +391,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
         double amount = Double.parseDouble(amountStr);
         String currency = (String) spinnerCurrency.getSelectedItem();
+        String mcc = selectedMcc();
         String serverUrl = mPrefs.getString(getString(R.string.pref_server_url),
                 BuildConfig.SERVER_BASE_URL);
         String merchantKey = mPrefs.getString(getString(R.string.pref_merchant_key), "");
@@ -372,8 +404,11 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         setTapStatus("Processing payment…", "#F59E0B");
         resultCard.setVisibility(View.GONE);
 
-        // Save last currency
-        mPrefs.edit().putString(getString(R.string.pref_currency), currency).apply();
+        // Save last currency + merchant category
+        mPrefs.edit()
+                .putString(getString(R.string.pref_currency), currency)
+                .putString(getString(R.string.pref_mcc), mcc)
+                .apply();
 
         new Thread(() -> {
             PrimestackApi api = new PrimestackApi(serverUrl, merchantKey);
@@ -386,7 +421,8 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                     currency,
                     card.entryMethod,
                     terminalId,
-                    card.cryptogram
+                    card.cryptogram,
+                    mcc
             );
 
             mMainHandler.post(() -> showResult(result, amount, currency));
@@ -404,7 +440,9 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             tvResult.setTextColor(Color.parseColor("#16A34A"));
             tvTxnId.setText("TXN: " + (result.transactionId != null ? result.transactionId : result.tapSessionId));
             setTapStatus("Approved ✓", "#16A34A");
-            log("APPROVED TXN=" + result.transactionId + " " + result.processingTimeMs + "ms");
+            log("APPROVED TXN=" + result.transactionId + " MCC="
+                    + (result.mcc != null ? result.mcc : "7011")
+                    + " " + result.processingTimeMs + "ms");
 
             // Reset after a few seconds
             mMainHandler.postDelayed(() -> {

@@ -78,6 +78,7 @@ const MockAcquirer = require('./utils/acquirer');
 const database = require('./utils/database');
 const stripeGateway = require('./utils/stripeGateway');
 const nfcHandler = require('./utils/nfcHandler');
+const mccCatalog = require('./utils/mcc');
 
 // --- New security & performance components ---
 const secureVault = require('./utils/secureVault');
@@ -288,7 +289,9 @@ let merchantSettings = {
     bankName: 'Global Reserve Bank',
     accountHolder: 'Professional Services Ltd',
     merchantName: 'Professional Services Ltd',
-    autoPayout: false
+    autoPayout: false,
+    // Merchant Category Code — default 7011 (Lodging: Hotels, Motels, Resorts)
+    mcc: mccCatalog.HOTEL_MCC
 };
 
 // --- Current API Key Storage ---
@@ -618,6 +621,14 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
         entryMode, entryModeLabel, isToken, terminalId, cryptogram
     } = normalised;
 
+    // Merchant Category Code — request value wins, else the merchant default (7011 for hotels)
+    const mcc = mccCatalog.resolve(
+        req.body.mcc,
+        normalised.mcc || merchantSettings.mcc || mccCatalog.DEFAULT_MCC
+    );
+    normalised.mcc = mcc;
+    const mccLabel = mccCatalog.getLabel(mcc);
+
     const maskedPan = isToken ? `[token] ****${lastFour}` : maskCardNumber(pan);
 
     // Audit log: tap payment start
@@ -635,8 +646,8 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
     try {
         database.db.prepare(`
             INSERT INTO nfc_tap_sessions
-                (id, terminal_id, device_id, merchant_id, entry_mode, card_last4, card_brand, amount, currency, cryptogram, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                (id, terminal_id, device_id, merchant_id, entry_mode, card_last4, card_brand, amount, currency, mcc, cryptogram, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         `).run(
             tapSessionId,
             terminalId || null,
@@ -647,6 +658,7 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
             cardBrand,
             amount,
             currency,
+            mcc,
             cryptogram || null
         );
     } catch (dbErr) {
@@ -672,7 +684,7 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
                 amount,
                 currency,
                 merchantSettings.accountNumber,
-                { entryMode, entryModeLabel, tapSessionId, terminalId }
+                { entryMode, entryModeLabel, tapSessionId, terminalId, mcc }
             );
 
             // Update tap session
@@ -694,6 +706,8 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
                 tapSessionId,
                 entryMode,
                 entryModeLabel,
+                mcc,
+                mccLabel,
                 clientSecret: paymentIntent.client_secret,
                 paymentIntentId: paymentIntent.id,
                 message: 'Present card to complete payment'
@@ -769,6 +783,7 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
         mfaVerified: false,
         encrypted: true,
         entryMode,
+        mcc,
         securityFlags: { cardMasked: true, encrypted: true, auditLogged: true, gpuProcessed }
     };
 
@@ -802,6 +817,8 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
         status: txStatus,
         entryMode,
         entryModeLabel,
+        mcc,
+        mccLabel,
         processingTimeMs: processingTimeMs || 0,
         gpuProcessed,
         message: txStatus === 'Approved' ? `Tap accepted (${entryModeLabel})` : `Tap declined: ${gatewayResp.responseCode}`,
@@ -835,6 +852,21 @@ app.get('/api/nfc/entry-modes', (req, res) => {
         success: true,
         entryModes: nfcHandler.ENTRY_MODE_LABELS,
         contactlessCodes: ['07', '91', '10']
+    });
+});
+
+/**
+ * GET /api/mcc-catalog
+ * Returns the supported Merchant Category Codes (MCC) for POS/client configuration.
+ * MCC 7011 (Lodging — Hotels, Motels, Resorts) is supported for hotel merchants.
+ */
+app.get('/api/mcc-catalog', (req, res) => {
+    res.json({
+        success: true,
+        defaultMcc: mccCatalog.DEFAULT_MCC,
+        hotelMcc: mccCatalog.HOTEL_MCC,
+        merchantMcc: merchantSettings.mcc || mccCatalog.DEFAULT_MCC,
+        categories: mccCatalog.list()
     });
 });
 
@@ -1032,6 +1064,7 @@ app.post('/api/process-payment', strictRateLimiter, async (req, res) => {
         gpuProcessed,
         mfaVerified: mfaVerified || false,
         encrypted: true,
+        mcc: mccCatalog.resolve(req.body.mcc, merchantSettings.mcc || mccCatalog.DEFAULT_MCC),
         securityFlags
     };
 

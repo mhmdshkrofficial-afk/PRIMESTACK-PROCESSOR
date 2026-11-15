@@ -82,6 +82,7 @@ class ISO8583Sim {
                 case 'F04': data.amount = value; break;
                 case 'F07': data.transmissionDate = value; break;
                 case 'F14': data.expiry = value; break;
+                case 'F18': data.mcc = value; break;
                 case 'F22': data.entryMode = value; break;
                 case 'F41': data.terminalId = value; break;
                 case 'F49': data.currencyCode = value; break;

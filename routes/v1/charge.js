@@ -15,6 +15,7 @@ const platformFee = require('../../utils/platformFee');
 const database = require('../../utils/database');
 const stripeGateway = require('../../utils/stripeGateway');
 const auditLogger = require('../../utils/auditLogger');
+const mccCatalog = require('../../utils/mcc');
 
 /**
  * Middleware: validate merchant key from x-api-key header
@@ -57,6 +58,7 @@ router.post('/', requireMerchantKey, async (req, res) => {
         currency,
         description,
         metadata = {},
+        mcc: requestMcc,
         // Offline fields — sent by Android when internet was unavailable at capture time
         offline = false,
         offlineRef,
@@ -79,6 +81,10 @@ router.post('/', requireMerchantKey, async (req, res) => {
     const amountNum = parseFloat(amount);
     const currencyCode = (currency || req.merchant.currency || 'USD').toUpperCase();
     const merchantId = req.merchant.merchantId;
+
+    // Merchant Category Code — request value wins, else the merchant default (7011 for hotels)
+    const mcc = mccCatalog.resolve(requestMcc, req.merchant.mcc || mccCatalog.DEFAULT_MCC);
+    const mccLabel = mccCatalog.getLabel(mcc);
 
     // ── OFFLINE PATH ─────────────────────────────────────────────────────────
     if (offline === true || offline === 'true') {
@@ -146,6 +152,7 @@ router.post('/', requireMerchantKey, async (req, res) => {
                 offlineRef,
                 capturedAt: capturedAt || new Date().toISOString(),
                 offlineToken,
+                mcc,
                 metadata
             });
 
@@ -157,6 +164,8 @@ router.post('/', requireMerchantKey, async (req, res) => {
                 offlineRef,
                 amount: amountNum,
                 currency: currencyCode,
+                mcc,
+                mccLabel,
                 message: 'Transaction queued. Will be processed when connection is restored.',
                 syncWhen: 'Call POST /api/v1/offline/sync when online'
             });
@@ -191,7 +200,8 @@ router.post('/', requireMerchantKey, async (req, res) => {
         const paymentIntent = await stripeGateway.createPaymentIntent(
             amountNum,
             currencyCode,
-            merchantId
+            merchantId,
+            { description, mcc }
         );
 
         // Record platform fee
@@ -230,6 +240,8 @@ router.post('/', requireMerchantKey, async (req, res) => {
             clientSecret: paymentIntent.client_secret,
             amount: amountNum,
             currency: currencyCode,
+            mcc,
+            mccLabel,
             fee: {
                 percent: feeBreakdown.feePercent,
                 amount: feeBreakdown.feeAmount,

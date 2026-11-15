@@ -18,6 +18,7 @@ const router = express.Router();
 
 const merchantManager = require('../utils/merchantManager');
 const auditLogger = require('../utils/auditLogger');
+const mccCatalog = require('../utils/mcc');
 const { authenticateAdmin, requireRole } = require('../middleware/auth');
 const { defaultRateLimiter } = require('../middleware/rateLimiter');
 
@@ -31,7 +32,7 @@ router.post('/register', (req, res) => {
     const {
         businessName, email, country, currency,
         platformFeePercent, offlineEnabled, offlineLimit,
-        offlineDailyLimit, contactName, phone
+        offlineDailyLimit, contactName, phone, mcc
     } = req.body;
 
     if (!businessName || !email) {
@@ -45,7 +46,8 @@ router.post('/register', (req, res) => {
         const merchant = merchantManager.registerMerchant({
             businessName, email, country, currency,
             platformFeePercent, offlineEnabled, offlineLimit,
-            offlineDailyLimit, contactName, phone
+            offlineDailyLimit, contactName, phone,
+            mcc: mccCatalog.resolve(mcc, mccCatalog.DEFAULT_MCC)
         });
 
         auditLogger.logSecurityEvent({
@@ -102,12 +104,17 @@ router.put('/:id', (req, res) => {
     const allowed = [
         'business_name', 'country', 'currency', 'platform_fee_percent',
         'offline_enabled', 'offline_limit', 'offline_daily_limit',
-        'contact_name', 'phone'
+        'contact_name', 'phone', 'mcc'
     ];
 
     const updates = {};
     for (const key of allowed) {
         if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+
+    // Normalise the MCC to a valid four-digit code
+    if (updates.mcc !== undefined) {
+        updates.mcc = mccCatalog.resolve(updates.mcc, mccCatalog.DEFAULT_MCC);
     }
 
     const success = merchantManager.updateMerchant(req.params.id, updates);
