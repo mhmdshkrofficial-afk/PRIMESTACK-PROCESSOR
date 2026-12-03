@@ -450,15 +450,14 @@
                 pendingPaymentIntentId = paymentIntentId; // track so we can cancel if user abandons
 
                 const email = $('customerEmail').value.trim();
-                const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
+                const confirmParams = {
                     payment_method: {
                         card: cardElement,
-                        billing_details: {
-                            // Providing billing details reduces issuer friction and 3DS triggers
-                            email: email || undefined
-                        }
+                        billing_details: { email: email || undefined }
                     }
-                });
+                };
+                if (radarSession) confirmParams.radar_options = { session: radarSession };
+                const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, confirmParams);
 
                 if (error) {
                     // Cancel the incomplete PI on Stripe so dashboard stays clean

@@ -593,14 +593,16 @@
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
 
             // 3. Confirm card payment — Stripe handles 3DS if the bank requires it
-            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
+            // radar_options.session is passed here (not on PI creation) because we use
+            // manual confirmation — this is where Stripe actually reads the Radar session.
+            const confirmParams = {
                 payment_method: {
                     card: cardElement,
-                    billing_details: {
-                        email: email || undefined
-                    }
+                    billing_details: { email: email || undefined }
                 }
-            });
+            };
+            if (radarSession) confirmParams.radar_options = { session: radarSession };
+            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, confirmParams);
 
             if (error) {
                 // Friendly error messages

@@ -92,13 +92,9 @@ class StripeGateway {
         };
 
         // ── Customer context — Stripe Radar uses this for fraud scoring ──────
-        // More context = lower fraud score = fewer declines from banks
-        if (customerContext.ip) {
-            intentParams.radar_options = {
-                // Passes customer IP to Stripe Radar — proves a real person is paying
-                session: customerContext.radarSession || undefined
-            };
-        }
+        // radar_options.session can only be set when confirm:true is passed alongside it.
+        // We use manual confirmation (confirmCardPayment on the frontend), so the Radar
+        // session is attached there instead — removing it here avoids the Stripe error.
 
         // Attach customer email if provided — increases bank trust
         if (customerContext.email) {
