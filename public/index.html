@@ -425,13 +425,8 @@
             $('stripe-card-errors').textContent = '';
 
             try {
-                // Create a Stripe Radar session — passes browser fingerprint to Stripe's
-                // fraud engine, which is the single biggest factor in skipping 3DS challenges.
+                // Create a Stripe Radar session — skipped, requires Radar addon
                 let radarSession = null;
-                try {
-                    const rs = await stripe.createRadarSession();
-                    if (rs && rs.radarSession) radarSession = rs.radarSession.id;
-                } catch(e) { /* Radar session is best-effort */ }
 
                 const intentResp = await fetch('/api/create-payment-intent', {
                     method: 'POST',

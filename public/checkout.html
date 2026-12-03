@@ -576,12 +576,8 @@
         setLoading(true);
 
         try {
-            // 1. Radar session — browser fingerprint, reduces 3DS triggers
-            let radarSession = null;
-            try {
-                const rs = await stripe.createRadarSession();
-                if (rs?.radarSession) radarSession = rs.radarSession.id;
-            } catch (_) { /* best-effort */ }
+            // 1. Radar session skipped — requires Stripe Radar addon; omitting avoids
+            //    the "cannot be passed unless confirm:true" error on PaymentIntent creation.
 
             // 2. Create Payment Intent on our server
             const intentResp = await fetch('/api/create-payment-intent', {
@@ -593,16 +589,12 @@
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
 
             // 3. Confirm card payment — Stripe handles 3DS if the bank requires it
-            // radar_options.session is passed here (not on PI creation) because we use
-            // manual confirmation — this is where Stripe actually reads the Radar session.
-            const confirmParams = {
+            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
                 payment_method: {
                     card: cardElement,
                     billing_details: { email: email || undefined }
                 }
-            };
-            if (radarSession) confirmParams.radar_options = { session: radarSession };
-            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, confirmParams);
+            });
 
             if (error) {
                 // Friendly error messages

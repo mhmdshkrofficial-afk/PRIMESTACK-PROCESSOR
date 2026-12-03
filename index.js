@@ -443,11 +443,10 @@ app.post('/api/create-payment-intent', strictRateLimiter, async (req, res) => {
 
         // Pass customer context — builds trust with issuing banks
         const customerContext = {
-            ip:           req.ip,
-            email:        email        || null,
-            name:         name         || null,
-            description:  description  || null,
-            radarSession: req.body.radarSession || null   // browser fingerprint — reduces 3DS triggers
+            ip:          req.ip,
+            email:       email       || null,
+            name:        name        || null,
+            description: description || null
         };
 
         const paymentIntent = await stripeGateway.createPaymentIntent(
