@@ -425,13 +425,22 @@
             $('stripe-card-errors').textContent = '';
 
             try {
+                // Create a Stripe Radar session — passes browser fingerprint to Stripe's
+                // fraud engine, which is the single biggest factor in skipping 3DS challenges.
+                let radarSession = null;
+                try {
+                    const rs = await stripe.createRadarSession();
+                    if (rs && rs.radarSession) radarSession = rs.radarSession.id;
+                } catch(e) { /* Radar session is best-effort */ }
+
                 const intentResp = await fetch('/api/create-payment-intent', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         amount,
                         currency,
-                        email: $('customerEmail').value.trim() || null
+                        email: $('customerEmail').value.trim() || null,
+                        radarSession
                     })
                 });
                 const intentData = await intentResp.json();
@@ -440,8 +449,15 @@
                 const { clientSecret, paymentIntentId } = intentData;
                 pendingPaymentIntentId = paymentIntentId; // track so we can cancel if user abandons
 
+                const email = $('customerEmail').value.trim();
                 const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-                    payment_method: { card: cardElement }
+                    payment_method: {
+                        card: cardElement,
+                        billing_details: {
+                            // Providing billing details reduces issuer friction and 3DS triggers
+                            email: email || undefined
+                        }
+                    }
                 });
 
                 if (error) {

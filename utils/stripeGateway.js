@@ -63,6 +63,18 @@ class StripeGateway {
             currency:             currency.toLowerCase(),
             payment_method_types: ['card'],
 
+            // ── 3DS / challenge minimisation ────────────────────────────────
+            // request_three_d_secure: 'any' lets Stripe + the issuing bank
+            // decide. Using 'automatic' tells Stripe to skip the challenge
+            // step whenever the bank's risk engine allows it (the most common
+            // path for low-risk, low-amount transactions). Only use 'any' if
+            // you explicitly want to force 3DS on every payment.
+            payment_method_options: {
+                card: {
+                    request_three_d_secure: 'automatic'   // skip challenge when issuer permits
+                }
+            },
+
             // ── Trust signals for the issuing bank ──────────────────────────
             // What appears on the customer's bank statement
             statement_descriptor_suffix: statementDescriptorSuffix,
@@ -70,9 +82,6 @@ class StripeGateway {
             // Description of what is being purchased — shown in Stripe dashboard
             description: customerContext.description
                 || `Payment to ${businessName}`,
-
-            // No 3DS requested from our side — US/UK/Canada cards go straight through.
-            // If the customer's bank mandates it, Stripe handles it automatically.
 
             // ── Metadata — visible in your Stripe dashboard ─────────────────
             metadata: {
