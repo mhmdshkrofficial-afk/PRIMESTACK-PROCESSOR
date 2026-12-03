@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>Secure Checkout — PRIMESTACK</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --primary:   #2563eb;
+            --primary-h: #1d4ed8;
+            --success:   #16a34a;
+            --error:     #dc2626;
+            --bg:        #f8fafc;
+            --surface:   #ffffff;
+            --border:    #e2e8f0;
+            --text:      #0f172a;
+            --muted:     #64748b;
+            --radius:    12px;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        /* ── Layout ── */
+        .checkout-wrapper {
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .checkout-card {
+            background: var(--surface);
+            border-radius: 20px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.04);
+            overflow: hidden;
+        }
+
+        /* ── Header ── */
+        .checkout-header {
+            background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%);
+            padding: 28px 28px 24px;
+            color: white;
+        }
+
+        .merchant-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .merchant-logo {
+            width: 44px;
+            height: 44px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+
+        .merchant-name {
+            font-size: 0.95rem;
+            font-weight: 600;
+            opacity: 0.95;
+        }
+
+        .merchant-sub {
+            font-size: 0.75rem;
+            opacity: 0.7;
+            margin-top: 2px;
+        }
+
+        .amount-display {
+            text-align: center;
+        }
+
+        .amount-label {
+            font-size: 0.78rem;
+            opacity: 0.7;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: 6px;
+        }
+
+        .amount-value {
+            font-size: 2.6rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            line-height: 1;
+        }
+
+        .amount-desc {
+            font-size: 0.82rem;
+            opacity: 0.75;
+            margin-top: 6px;
+        }
+
+        /* ── Body ── */
+        .checkout-body {
+            padding: 24px 28px 28px;
+        }
+
+        /* ── Amount selector (when no fixed amount) ── */
+        .amount-input-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .amount-input-row input {
+            flex: 1;
+            font-size: 1.5rem;
+            font-weight: 700;
+            padding: 10px 14px;
+            border: 2px solid var(--border);
+            border-radius: 10px;
+            outline: none;
+            transition: border-color 0.15s;
+            color: var(--text);
+        }
+
+        .amount-input-row input:focus { border-color: var(--primary); }
+
+        .currency-select {
+            padding: 10px 12px;
+            border: 2px solid var(--border);
+            border-radius: 10px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text);
+            background: var(--surface);
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.15s;
+        }
+
+        .currency-select:focus { border-color: var(--primary); }
+
+        /* ── Email field ── */
+        .field-group {
+            margin-bottom: 16px;
+        }
+
+        .field-label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .field-input {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            font-size: 0.95rem;
+            color: var(--text);
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+            background: var(--surface);
+        }
+
+        .field-input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+        }
+
+        /* ── Card element ── */
+        .card-field-label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .stripe-wrapper {
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            padding: 13px 14px;
+            background: var(--surface);
+            transition: border-color 0.15s, box-shadow 0.15s;
+            margin-bottom: 6px;
+        }
+
+        .stripe-wrapper.focused {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+        }
+
+        .stripe-wrapper.invalid {
+            border-color: var(--error);
+            box-shadow: 0 0 0 3px rgba(220,38,38,0.08);
+        }
+
+        #card-errors {
+            font-size: 0.78rem;
+            color: var(--error);
+            min-height: 18px;
+            margin-bottom: 12px;
+        }
+
+        /* ── Pay button ── */
+        .pay-btn {
+            width: 100%;
+            padding: 15px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s, transform 0.1s, box-shadow 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            letter-spacing: 0.01em;
+            box-shadow: 0 2px 8px rgba(37,99,235,0.3);
+        }
+
+        .pay-btn:hover:not(:disabled) {
+            background: var(--primary-h);
+            box-shadow: 0 4px 16px rgba(37,99,235,0.4);
+            transform: translateY(-1px);
+        }
+
+        .pay-btn:active:not(:disabled) { transform: translateY(0); }
+
+        .pay-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* ── Spinner ── */
+        .spinner {
+            width: 18px;
+            height: 18px;
+            border: 2.5px solid rgba(255,255,255,0.4);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            display: none;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Result states ── */
+        .result-box {
+            display: none;
+            border-radius: 10px;
+            padding: 14px 16px;
+            font-size: 0.88rem;
+            font-weight: 500;
+            margin-top: 14px;
+            text-align: center;
+        }
+
+        .result-box.success {
+            background: #f0fdf4;
+            border: 1.5px solid #bbf7d0;
+            color: #166534;
+        }
+
+        .result-box.error {
+            background: #fef2f2;
+            border: 1.5px solid #fecaca;
+            color: #991b1b;
+        }
+
+        /* ── Success screen ── */
+        .success-screen {
+            display: none;
+            text-align: center;
+            padding: 40px 28px;
+        }
+
+        .success-icon {
+            width: 72px;
+            height: 72px;
+            background: #dcfce7;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            margin: 0 auto 20px;
+        }
+
+        .success-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--success);
+            margin-bottom: 8px;
+        }
+
+        .success-sub {
+            font-size: 0.88rem;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+
+        .txn-id {
+            font-size: 0.72rem;
+            color: var(--muted);
+            font-family: monospace;
+            background: var(--bg);
+            padding: 6px 10px;
+            border-radius: 6px;
+            margin-top: 10px;
+            display: inline-block;
+        }
+
+        /* ── Trust bar ── */
+        .trust-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 20px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border);
+            flex-wrap: wrap;
+        }
+
+        .trust-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.72rem;
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        /* ── Card brand icons ── */
+        .brand-row {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 18px;
+            align-items: center;
+        }
+
+        .brand-pill {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--muted);
+        }
+
+        /* ── Loading skeleton ── */
+        .skeleton {
+            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+            border-radius: 6px;
+            height: 20px;
+        }
+
+        @keyframes shimmer { to { background-position: -200% 0; } }
+
+        /* ── Mobile ── */
+        @media (max-width: 480px) {
+            body { padding: 12px; align-items: flex-start; padding-top: 24px; }
+            .checkout-header { padding: 22px 20px 20px; }
+            .checkout-body { padding: 20px; }
+            .amount-value { font-size: 2.2rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="checkout-wrapper">
+    <div class="checkout-card">
+
+        <!-- ── Header ── -->
+        <div class="checkout-header">
+            <div class="merchant-row">
+                <div class="merchant-logo">🏪</div>
+                <div>
+                    <div class="merchant-name" id="merchantName">PRIMESTACK</div>
+                    <div class="merchant-sub" id="merchantSub">Secure Checkout</div>
+                </div>
+            </div>
+            <div class="amount-display" id="amountDisplay" style="display:none;">
+                <div class="amount-label">Amount Due</div>
+                <div class="amount-value" id="amountValue">—</div>
+                <div class="amount-desc" id="amountDesc"></div>
+            </div>
+        </div>
+
+        <!-- ── Checkout form ── -->
+        <div class="checkout-body" id="checkoutBody">
+
+            <!-- Amount row (shown when no fixed amount in URL) -->
+            <div id="amountRow" class="amount-input-row">
+                <input type="number" id="amtInput" placeholder="0.00" step="0.01" min="0.50" inputmode="decimal">
+                <select class="currency-select" id="currencySelect">
+                    <option value="USD">USD</option>
+                    <option value="AED">AED</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                    <option value="SAR">SAR</option>
+                    <option value="INR">INR</option>
+                    <option value="CAD">CAD</option>
+                    <option value="AUD">AUD</option>
+                </select>
+            </div>
+
+            <!-- Email -->
+            <div class="field-group">
+                <label class="field-label" for="emailInput">Email address</label>
+                <input class="field-input" type="email" id="emailInput" placeholder="you@example.com" inputmode="email" autocomplete="email">
+            </div>
+
+            <!-- Card -->
+            <div style="margin-bottom:16px;">
+                <label class="card-field-label">Card details</label>
+                <div class="brand-row">
+                    <span class="brand-pill">VISA</span>
+                    <span class="brand-pill">Mastercard</span>
+                    <span class="brand-pill">Amex</span>
+                    <span class="brand-pill">UnionPay</span>
+                </div>
+                <div class="stripe-wrapper" id="stripeWrapper">
+                    <div id="card-element"></div>
+                </div>
+                <div id="card-errors"></div>
+            </div>
+
+            <!-- Pay button -->
+            <button class="pay-btn" id="payBtn" type="button">
+                <span id="lockIcon">🔒</span>
+                <span id="payBtnText">Pay now</span>
+                <div class="spinner" id="spinner"></div>
+            </button>
+
+            <!-- Result -->
+            <div class="result-box" id="resultBox"></div>
+
+            <!-- Trust bar -->
+            <div class="trust-bar">
+                <div class="trust-item">🔒 SSL Encrypted</div>
+                <div class="trust-item">⚡ Powered by Stripe</div>
+                <div class="trust-item">🛡️ PCI DSS Compliant</div>
+            </div>
+        </div>
+
+        <!-- ── Success screen ── -->
+        <div class="success-screen" id="successScreen">
+            <div class="success-icon">✅</div>
+            <div class="success-title">Payment Successful</div>
+            <div class="success-sub" id="successAmt"></div>
+            <div class="success-sub">A receipt has been sent to <strong id="successEmail"></strong></div>
+            <div class="txn-id" id="successTxn"></div>
+        </div>
+
+    </div>
+</div>
+
+<script src="https://js.stripe.com/v3/"></script>
+<script>
+(async () => {
+    // ── URL params ──────────────────────────────────────────────────────────
+    // Supports: ?amount=50&currency=USD&desc=Order+123&merchant=My+Shop
+    const params  = new URLSearchParams(window.location.search);
+    const fixedAmt  = parseFloat(params.get('amount'))  || null;
+    const fixedCur  = (params.get('currency') || 'USD').toUpperCase();
+    const desc      = params.get('desc')     || '';
+    const merchant  = params.get('merchant') || 'PRIMESTACK';
+
+    // ── DOM refs ────────────────────────────────────────────────────────────
+    const $  = id => document.getElementById(id);
+    const payBtn      = $('payBtn');
+    const payBtnText  = $('payBtnText');
+    const spinner     = $('spinner');
+    const lockIcon    = $('lockIcon');
+    const resultBox   = $('resultBox');
+    const wrapper     = $('stripeWrapper');
+
+    // ── Populate header ─────────────────────────────────────────────────────
+    $('merchantName').textContent = merchant;
+
+    if (fixedAmt) {
+        $('amountDisplay').style.display = 'block';
+        $('amountRow').style.display = 'none';
+        const sym = { USD:'$', AED:'د.إ ', EUR:'€', GBP:'£', SAR:'ر.س ', INR:'₹', CAD:'CA$', AUD:'A$' };
+        $('amountValue').textContent = (sym[fixedCur] || fixedCur + ' ') + fixedAmt.toFixed(2);
+        if (desc) $('amountDesc').textContent = desc;
+        $('currencySelect').value = fixedCur;
+    }
+
+    // ── Init Stripe ──────────────────────────────────────────────────────────
+    let stripe, cardElement;
+    try {
+        const cfg = await fetch('/api/config').then(r => r.json());
+        if (!cfg.stripePublishableKey) {
+            showError('Payment system not configured. Please contact support.');
+            return;
+        }
+        stripe = Stripe(cfg.stripePublishableKey);
+
+        const elements = stripe.elements({
+            fonts: [{ cssSrc: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap' }]
+        });
+
+        cardElement = elements.create('card', {
+            style: {
+                base: {
+                    fontFamily: '"Inter", system-ui, sans-serif',
+                    fontSize:   '15px',
+                    color:      '#0f172a',
+                    fontWeight: '400',
+                    '::placeholder': { color: '#94a3b8' },
+                    iconColor: '#64748b'
+                },
+                invalid: { color: '#dc2626', iconColor: '#dc2626' }
+            },
+            hidePostalCode: true   // removes the zip field — fewer fields = less friction
+        });
+
+        cardElement.mount('#card-element');
+
+        cardElement.on('focus', () => wrapper.classList.add('focused'));
+        cardElement.on('blur',  () => wrapper.classList.remove('focused'));
+        cardElement.on('change', e => {
+            if (e.error) {
+                wrapper.classList.add('invalid');
+                $('card-errors').textContent = e.error.message;
+            } else {
+                wrapper.classList.remove('invalid');
+                $('card-errors').textContent = '';
+            }
+        });
+
+    } catch (err) {
+        showError('Failed to load payment form. Please refresh the page.');
+        return;
+    }
+
+    // ── Pay button ───────────────────────────────────────────────────────────
+    payBtn.addEventListener('click', async () => {
+        const amount   = fixedAmt || parseFloat($('amtInput').value);
+        const currency = fixedCur || $('currencySelect').value;
+        const email    = $('emailInput').value.trim();
+
+        // Basic validation
+        if (!amount || amount < 0.50) {
+            showError('Please enter a valid amount (minimum 0.50).');
+            return;
+        }
+
+        setLoading(true);
+
+        try {
+            // 1. Radar session — browser fingerprint, reduces 3DS triggers
+            let radarSession = null;
+            try {
+                const rs = await stripe.createRadarSession();
+                if (rs?.radarSession) radarSession = rs.radarSession.id;
+            } catch (_) { /* best-effort */ }
+
+            // 2. Create Payment Intent on our server
+            const intentResp = await fetch('/api/create-payment-intent', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ amount, currency, email: email || null, description: desc || null, radarSession })
+            });
+            const intent = await intentResp.json();
+            if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
+
+            // 3. Confirm card payment — Stripe handles 3DS if the bank requires it
+            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
+                payment_method: {
+                    card: cardElement,
+                    billing_details: {
+                        email: email || undefined
+                    }
+                }
+            });
+
+            if (error) {
+                // Friendly error messages
+                const msgs = {
+                    card_declined:       'Your card was declined. Please try a different card.',
+                    insufficient_funds:  'Insufficient funds on this card.',
+                    expired_card:        'This card has expired. Please use a different card.',
+                    incorrect_cvc:       'Incorrect security code. Please check and try again.',
+                    do_not_honor:        'Your bank declined this payment. Please contact your bank or try another card.',
+                    card_velocity_exceeded: 'Too many attempts on this card. Please try again later.',
+                    lost_card:           'This card has been reported lost. Please use a different card.',
+                    stolen_card:         'This card has been reported stolen. Please use a different card.'
+                };
+                // Cancel the incomplete PI silently
+                fetch('/api/cancel-payment-intent', {
+                    method:  'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ paymentIntentId: intent.paymentIntentId })
+                }).catch(() => {});
+                throw new Error(msgs[error.code] || error.message);
+            }
+
+            if (paymentIntent.status === 'succeeded') {
+                // 4. Record result server-side
+                const rec = await fetch('/api/record-payment-result', {
+                    method:  'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ paymentIntentId: intent.paymentIntentId, amount, currency })
+                }).then(r => r.json());
+
+                showSuccess(amount, currency, email, rec.transactionId || intent.paymentIntentId);
+            }
+
+        } catch (err) {
+            showError(err.message || 'Something went wrong. Please try again.');
+        } finally {
+            setLoading(false);
+        }
+    });
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    function setLoading(on) {
+        payBtn.disabled = on;
+        spinner.style.display  = on ? 'block' : 'none';
+        lockIcon.style.display = on ? 'none'  : 'block';
+        payBtnText.textContent = on ? 'Processing…' : 'Pay now';
+    }
+
+    function showError(msg) {
+        resultBox.className = 'result-box error';
+        resultBox.textContent = '⚠️  ' + msg;
+        resultBox.style.display = 'block';
+        resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function showSuccess(amount, currency, email, txnId) {
+        $('checkoutBody').style.display = 'none';
+        const sym = { USD:'$', AED:'د.إ ', EUR:'€', GBP:'£', SAR:'ر.س ', INR:'₹', CAD:'CA$', AUD:'A$' };
+        $('successAmt').textContent = `${(sym[currency] || currency + ' ')}${parseFloat(amount).toFixed(2)} paid successfully`;
+        $('successEmail').textContent = email || 'your email';
+        $('successTxn').textContent = 'Transaction: ' + txnId;
+        $('successScreen').style.display = 'block';
+    }
+
+})();
+</script>
+</body>
+</html>
