@@ -339,13 +339,15 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             mCardData = card;
             log("Card: " + brand + " ****" + card.lastFour + " exp " + card.expiry);
 
-            // Update UI on main thread
+            // Update UI on main thread — capture effectively-final copies for lambda
+            final String brandFinal = brand;
+            final String lastFourFinal = card.lastFour;
             mMainHandler.post(() -> {
                 setTapStatus("Card ready — press Charge", "#16A34A");
-                tvCardInfo.setText(brand + " ending in " + card.lastFour);
+                tvCardInfo.setText(brandFinal + " ending in " + lastFourFinal);
                 tvCardInfo.setVisibility(View.VISIBLE);
                 btnCharge.setEnabled(true);
-                btnCharge.setText("Charge " + brand + " ****" + card.lastFour);
+                btnCharge.setText("Charge " + brandFinal + " ****" + lastFourFinal);
             });
 
         } catch (Exception e) {
