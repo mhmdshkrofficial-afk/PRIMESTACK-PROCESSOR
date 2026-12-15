@@ -171,6 +171,36 @@ class StripeGateway {
     }
 
     /**
+     * Confirm a PaymentIntent using an Apple Pay / Google Pay wallet token.
+     * Used by the NFC tap flow: the POS/mobile app obtains a Stripe wallet
+     * token from the device wallet, and the server confirms the PaymentIntent
+     * with it — no raw PAN ever reaches Stripe.
+     *
+     * @param {string} paymentIntentId
+     * @param {string} walletToken  - Stripe token (tok_...) from Apple Pay / Google Pay
+     * @returns {Promise<Object>} confirmed PaymentIntent
+     */
+    async confirmWithWalletToken(paymentIntentId, walletToken) {
+        if (!this.enabled) {
+            throw new Error('Stripe integration is not enabled');
+        }
+        if (!walletToken || typeof walletToken !== 'string' || walletToken.length < 8) {
+            throw new Error('A valid wallet token is required to confirm a tap payment');
+        }
+
+        const confirmed = await this.stripe.paymentIntents.confirm(paymentIntentId, {
+            payment_method_data: {
+                type: 'card',
+                card: { token: walletToken }
+            },
+            return_url: process.env.STRIPE_RETURN_URL || undefined
+        });
+
+        console.log(`[STRIPE] Tap PaymentIntent ${paymentIntentId} confirmed with wallet token — status: ${confirmed.status}`);
+        return confirmed;
+    }
+
+    /**
      * Check if Stripe integration is enabled.
      * @returns {boolean}
      */

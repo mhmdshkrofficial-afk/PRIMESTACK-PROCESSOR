@@ -587,6 +587,53 @@ app.post('/api/record-payment-result', async (req, res) => {
 });
 
 /**
+ * Shared helper: record a Stripe-confirmed tap payment as a transaction row.
+ * Mirrors /api/record-payment-result — status always verified with Stripe.
+ */
+function recordStripeTapTransaction(paymentIntent, paymentIntentId, tapSessionId, entryMode, mcc, amount, currency) {
+    const cardDetails = stripeGateway.extractCardDetails(paymentIntent);
+    const approved = paymentIntent.status === 'succeeded';
+    const brandFormatted = (cardDetails.brand || 'Card').charAt(0).toUpperCase() + (cardDetails.brand || 'card').slice(1);
+
+    const txnData = {
+        id: generateTransactionId(),
+        cardType: brandFormatted,
+        lastFour: cardDetails.last4,
+        amount: paymentIntent.amount != null ? paymentIntent.amount / 100 : parseFloat(amount),
+        currency: (currency || 'USD').toUpperCase(),
+        status: approved ? 'Approved' : 'Declined',
+        responseCode: approved ? '00' : '05',
+        settlementStatus: approved ? 'Settled' : 'N/A',
+        merchantAccount: merchantSettings.accountNumber,
+        paymentIntentId,
+        gatewayProvider: 'stripe',
+        processingTimeMs: 0,
+        gpuProcessed: false,
+        mfaVerified: false,
+        encrypted: true,
+        entryMode,
+        mcc,
+        securityFlags: { cardMasked: true, encrypted: true, auditLogged: true, gpuProcessed: false }
+    };
+
+    const savedTxn = database.insertTransaction(txnData);
+
+    auditLogger.logTransaction({ ...savedTxn, securityFlags: txnData.securityFlags });
+
+    if (tapSessionId) {
+        try {
+            database.db.prepare(
+                `UPDATE nfc_tap_sessions SET transaction_id = ?, status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?`
+            ).run(savedTxn.id, approved ? 'completed' : 'declined', tapSessionId);
+        } catch (dbErr) {
+            console.warn('[NFC] Could not update tap session:', dbErr.message);
+        }
+    }
+
+    return savedTxn;
+}
+
+/**
  * POST /api/process-nfc-payment
  * Process an NFC / contactless tap payment.
  *
@@ -680,8 +727,13 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
     let gpuProcessed = false;
 
     try {
-        // When Stripe is enabled, create a PaymentIntent and return the client secret.
-        // The frontend / POS app can then confirm it with Stripe.js or Stripe Terminal SDK.
+        // When Stripe is enabled, create a PaymentIntent.
+        //  a) If the client sent a wallet token (Apple Pay / Google Pay in-app tap),
+        //     confirm it immediately server-side and record the real transaction.
+        //  b) Otherwise return the clientSecret so the client can confirm with the
+        //     Stripe SDK / a wallet token via /api/complete-tap-payment.
+        // Raw PANs read from a contactless card can never be confirmed against
+        // Stripe — physical card-present taps require a Stripe Terminal reader.
         if (stripeGateway.isEnabled()) {
             secureVault.clear(`${vaultKey}_pan`);
 
@@ -704,8 +756,64 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
                 metadata: { tapSessionId, paymentIntentId: paymentIntent.id, entryMode }
             });
 
+            // ── One-shot wallet-token completion (phone tap: Apple Pay / Google Pay) ──
+            const walletToken = req.body.walletToken || null;
+            if (walletToken) {
+                let confirmed;
+                try {
+                    confirmed = await stripeGateway.confirmWithWalletToken(paymentIntent.id, walletToken);
+                } catch (confirmErr) {
+                    console.error('[STRIPE] Tap confirm failed:', confirmErr.message);
+                    auditLogger.logSecurityEvent({
+                        type: 'nfc_tap_confirm_error',
+                        description: `Failed to confirm tap PaymentIntent ${paymentIntent.id}: ${confirmErr.message}`,
+                        severity: 'error', ip: req.ip,
+                        metadata: { tapSessionId, paymentIntentId: paymentIntent.id, error: confirmErr.message }
+                    });
+                    try {
+                        database.db.prepare(
+                            `UPDATE nfc_tap_sessions SET status = 'error', error_message = ? WHERE id = ?`
+                        ).run(confirmErr.message, tapSessionId);
+                    } catch (_) { /* non-fatal */ }
+                    return res.status(402).json({
+                        success: false,
+                        mode: 'stripe',
+                        tapSessionId,
+                        paymentIntentId: paymentIntent.id,
+                        message: confirmErr.message
+                    });
+                }
+
+                const savedTxn = recordStripeTapTransaction(
+                    confirmed, paymentIntent.id, tapSessionId, entryMode, mcc, amount, currency
+                );
+
+                auditLogger.logSecurityEvent({
+                    type: 'nfc_tap_complete',
+                    description: `NFC wallet tap ${tapSessionId} → TXN ${savedTxn.id}: ${savedTxn.status} (${entryModeLabel})`,
+                    severity: 'info', ip: req.ip,
+                    metadata: { tapSessionId, transactionId: savedTxn.id, paymentIntentId: paymentIntent.id, status: savedTxn.status, entryMode }
+                });
+
+                return res.json({
+                    success: savedTxn.status === 'Approved',
+                    mode: 'stripe',
+                    tapSessionId,
+                    transactionId: savedTxn.id,
+                    status: savedTxn.status,
+                    entryMode,
+                    entryModeLabel,
+                    mcc,
+                    mccLabel,
+                    paymentIntentId: paymentIntent.id,
+                    message: savedTxn.status === 'Approved'
+                        ? `Tap approved (${entryModeLabel})`
+                        : `Tap declined: ${confirmed.last_payment_error?.message || 'not succeeded'}`
+                });
+            }
+
             return res.json({
-                success: false,          // NOT approved yet — card still needs to be confirmed
+                success: false,          // NOT approved yet — payment still needs confirmation
                 mode: 'stripe',
                 requiresCardConfirm: true,
                 tapSessionId,
@@ -715,7 +823,7 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
                 mccLabel,
                 clientSecret: paymentIntent.client_secret,
                 paymentIntentId: paymentIntent.id,
-                message: 'Present card to complete payment'
+                message: 'Tap captured. Confirm with a wallet token via POST /api/complete-tap-payment, or the clientSecret with the Stripe SDK. Physical card taps require a Stripe Terminal reader.'
             });
         }
 
@@ -829,6 +937,67 @@ app.post('/api/process-nfc-payment', strictRateLimiter, async (req, res) => {
         message: txStatus === 'Approved' ? `Tap accepted (${entryModeLabel})` : `Tap declined: ${gatewayResp.responseCode}`,
         securityMetadata: { cardMasked: true, encrypted: true, auditLogged: true, gpuProcessed }
     });
+});
+
+/**
+ * POST /api/complete-tap-payment
+ *
+ * Completes an NFC tap payment that was started via /api/process-nfc-payment
+ * (or /api/v1/charge) using an Apple Pay / Google Pay wallet token.
+ *
+ * Request body (JSON):
+ *   paymentIntentId {string} required — PI returned by the tap/charge endpoint
+ *   walletToken     {string} required — Stripe token obtained from the device wallet
+ *   amount          {number} optional  — used only for the local record; Stripe's own
+ *                                        amount is authoritative
+ *   currency        {string} optional
+ *   tapSessionId    {string} optional  — links the completed transaction to its tap session
+ */
+app.post('/api/complete-tap-payment', strictRateLimiter, async (req, res) => {
+    const { paymentIntentId, walletToken, amount, currency, tapSessionId } = req.body;
+
+    if (!paymentIntentId || !walletToken) {
+        return res.status(400).json({ success: false, message: 'paymentIntentId and walletToken are required' });
+    }
+
+    if (!stripeGateway.isEnabled()) {
+        return res.status(503).json({ success: false, message: 'Stripe is not configured on this server' });
+    }
+
+    try {
+        // Confirm with the wallet token, then re-retrieve so the recorded status
+        // always comes from Stripe itself — never from the client.
+        await stripeGateway.confirmWithWalletToken(paymentIntentId, walletToken);
+        const verified = await stripeGateway.retrievePaymentIntent(paymentIntentId);
+
+        const savedTxn = recordStripeTapTransaction(
+            verified, paymentIntentId, tapSessionId || null, '10', merchantSettings.mcc, amount || 0, currency || 'USD'
+        );
+
+        auditLogger.logSecurityEvent({
+            type: 'transaction_complete',
+            description: `Stripe tap transaction ${savedTxn.id} (${paymentIntentId}): ${savedTxn.status} — verified with Stripe`,
+            severity: 'info', ip: req.ip,
+            metadata: { transactionId: savedTxn.id, paymentIntentId, status: savedTxn.status, tapSessionId: tapSessionId || null }
+        });
+
+        res.json({
+            success: savedTxn.status === 'Approved',
+            transactionId: savedTxn.id,
+            paymentIntentId,
+            status: savedTxn.status,
+            message: savedTxn.status === 'Approved' ? 'Tap payment approved' : 'Tap payment declined'
+        });
+    } catch (err) {
+        console.error('[STRIPE] complete-tap-payment failed:', err.message);
+        auditLogger.logSecurityEvent({
+            type: 'payment_verification_error',
+            description: `Failed to complete tap payment for ${paymentIntentId}: ${err.message}`,
+            severity: 'error', ip: req.ip,
+            metadata: { paymentIntentId, error: err.message }
+        });
+        res.status(402).json({ success: false, message: err.message });
+    }
 });
 
 /**

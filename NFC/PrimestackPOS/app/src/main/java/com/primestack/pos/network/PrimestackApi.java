@@ -52,6 +52,9 @@ public class PrimestackApi {
         public String mccLabel;         // Human-readable MCC label
         public long processingTimeMs;
         public String rawJson;
+        public String mode;             // "stripe" / "offline" / "mock_iso8583"
+        public String paymentIntentId;  // present when the server created a PaymentIntent
+        public String clientSecret;     // present when confirmation is still required
 
         @Override
         public String toString() {
@@ -64,6 +67,17 @@ public class PrimestackApi {
 
     /**
      * Submit an NFC tap payment to POST /api/process-nfc-payment.
+     *
+     * LIVE-STRIPE BEHAVIOUR: a raw PAN read from the contactless chip cannot be
+     * charged — Stripe only accepts tokenised card data. The server records the
+     * tap, creates a PaymentIntent, and returns paymentIntentId + clientSecret
+     * with success=false (payment captured, not yet confirmed). To get a real
+     * Approved status, confirm via:
+     *   - completeTapPayment(paymentIntentId, walletToken) with an Apple Pay /
+     *     Google Pay token, or
+     *   - the clientSecret with the Stripe Android SDK PaymentLauncher.
+     * Charging physical card-present taps end-to-end requires a Stripe Terminal
+     * certified reader instead of the ACR122U raw-PAN flow.
      *
      * @param cardNumber   PAN or token
      * @param lastFour     Last 4 digits
@@ -151,6 +165,79 @@ public class PrimestackApi {
     }
 
     /**
+     * Submit an Apple Pay / Google Pay wallet tap for immediate approval.
+     *
+     * The token is a Stripe wallet token (tok_...) produced by the device wallet
+     * (Google Pay / Apple Pay) — NOT a raw PAN. The server confirms the
+     * PaymentIntent with it and returns a real Approved/Declined status.
+     *
+     * @param walletToken Stripe token from the device wallet
+     * @param lastFour     Last 4 digits of the wallet card (for display)
+     * @param cardBrand    "Visa", "Mastercard", etc.
+     * @param amount       Charge amount (major units)
+     * @param currency     ISO 4217 code
+     * @param entryMethod  "apple_pay" | "google_pay"
+     * @param terminalId   POS terminal identifier
+     * @param mcc          Merchant Category Code
+     */
+    public ApiResult submitWalletTap(
+            String walletToken,
+            String lastFour,
+            String cardBrand,
+            double amount,
+            String currency,
+            String entryMethod,
+            String terminalId,
+            String mcc
+    ) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("token",       walletToken);
+            body.put("walletToken", walletToken);
+            body.put("lastFour",    lastFour != null ? lastFour : "0000");
+            body.put("cardBrand",   cardBrand != null ? cardBrand : "Card");
+            body.put("amount",      amount);
+            body.put("currency",    currency);
+            body.put("entryMethod", entryMethod != null ? entryMethod : "google_pay");
+            body.put("mcc",         (mcc != null && !mcc.isEmpty()) ? mcc : DEFAULT_MCC);
+            if (terminalId != null) body.put("terminalId", terminalId);
+
+            return post("/api/process-nfc-payment", body);
+
+        } catch (Exception e) {
+            Log.e(TAG, "submitWalletTap error", e);
+            ApiResult r = new ApiResult();
+            r.success = false;
+            r.message = e.getMessage();
+            return r;
+        }
+    }
+
+    /**
+     * Complete a tap payment whose PaymentIntent was already created.
+     *
+     * Use after /api/process-nfc-payment or /api/v1/charge returned a
+     * paymentIntentId + clientSecret: obtain the wallet token, then confirm
+     * server-side through this endpoint.
+     */
+    public ApiResult completeTapPayment(String paymentIntentId, String walletToken) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("paymentIntentId", paymentIntentId);
+            body.put("walletToken",     walletToken);
+
+            return post("/api/complete-tap-payment", body);
+
+        } catch (Exception e) {
+            Log.e(TAG, "completeTapPayment error", e);
+            ApiResult r = new ApiResult();
+            r.success = false;
+            r.message = e.getMessage();
+            return r;
+        }
+    }
+
+    /**
      * GET /api/info — quick connectivity test.
      */
     public ApiResult testConnection() {
@@ -187,7 +274,8 @@ public class PrimestackApi {
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
         conn.setRequestProperty("Accept", "application/json");
         if (authKey != null && !authKey.isEmpty()) {
-            conn.setRequestProperty("x-merchant-key", authKey);
+            // Server reads x-api-key (also accepts x-publishable-key / x-secret-key)
+            conn.setRequestProperty("x-api-key", authKey);
         }
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(READ_TIMEOUT_MS);
@@ -239,6 +327,9 @@ public class PrimestackApi {
             result.mcc            = json.optString("mcc", null);
             result.mccLabel       = json.optString("mccLabel", null);
             result.processingTimeMs = json.optLong("processingTimeMs", 0);
+            result.mode            = json.optString("mode", null);
+            result.paymentIntentId = json.optString("paymentIntentId", null);
+            result.clientSecret    = json.optString("clientSecret", null);
         } catch (Exception e) {
             result.success = false;
             result.message = "Parse error: " + e.getMessage();

@@ -455,6 +455,19 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                 resultCard.setVisibility(View.GONE);
             }, 4000);
 
+        } else if (result.clientSecret != null) {
+            // Server captured the tap and created a PaymentIntent, but it still
+            // needs confirmation (wallet token or Stripe SDK) before money moves.
+            tvResult.setText("⏳  TAP CAPTURED — CONFIRMATION REQUIRED");
+            tvResult.setTextColor(Color.parseColor("#F59E0B"));
+            tvTxnId.setText("PI: " + result.paymentIntentId
+                    + "\nConfirm with a Google Pay / Apple Pay token via completeTapPayment()");
+            setTapStatus("Tap captured — awaiting wallet confirmation", "#F59E0B");
+            log("CAPTURED PI=" + result.paymentIntentId + " — confirm via /api/complete-tap-payment");
+
+            mMainHandler.postDelayed(() -> {
+                btnCharge.setEnabled(mCardData != null);
+            }, 2000);
         } else {
             tvResult.setText("✗  DECLINED");
             tvResult.setTextColor(Color.parseColor("#DC2626"));
