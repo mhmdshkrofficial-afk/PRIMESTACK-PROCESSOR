@@ -856,7 +856,12 @@
                         console.log('[NFC] nfcCardNum element:', $('nfcCardNum'));
                         console.log('[NFC] nfcExpiry element:', $('nfcExpiry'));
                         if (msg.pan) {
-                            $('nfcCardNum').value = msg.pan.replace(/(.{4})/g, '$1 ').trim();
+                            // Show masked PAN — **** **** **** 1234
+                            const digits = msg.pan.replace(/\D/g, '');
+                            const last4  = digits.slice(-4);
+                            const stars  = '*'.repeat(Math.max(0, digits.length - 4));
+                            const masked = (stars + last4).replace(/(.{4})/g, '$1 ').trim();
+                            $('nfcCardNum').value = masked;
                             console.log('[NFC] Set nfcCardNum to:', $('nfcCardNum').value);
                         }
                         if (msg.expiry) {

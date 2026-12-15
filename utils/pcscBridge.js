@@ -151,10 +151,15 @@ function attachPcscBridge(httpServer, wsPath = '/nfc-ws') {
                 if (ws.readyState !== ws.OPEN) return;
 
                 if (result.ok && result.pan) {
+                    // Mask the PAN before sending to the browser — only last4 is needed
+                    const raw      = result.pan.replace(/\D/g, '');
+                    const lastFour = raw.slice(-4);
+                    const masked   = '*'.repeat(Math.max(0, raw.length - 4)) + lastFour;
+
                     ws.send(JSON.stringify({
                         type:        'card_data',
-                        pan:         result.pan,
-                        lastFour:    result.lastFour,
+                        pan:         masked,       // masked — never the real PAN
+                        lastFour,
                         brand:       result.brand    || 'Card',
                         expiry:      result.expiry   || '',
                         cryptogram:  result.cryptogram || null,

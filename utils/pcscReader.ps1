@@ -375,17 +375,24 @@ try {
     $lastFour = if ($pan -and $pan.Length -ge 4) { $pan.Substring($pan.Length - 4) } else { $null }
     Write-Host "[DEBUG] Last four: $lastFour"
 
+    # Mask the PAN before it leaves the script — only last 4 digits ever travel over the wire.
+    # Format: ****-****-****-1234 (preserves length hint without exposing PAN)
+    $maskedPan = if ($pan -and $pan.Length -ge 4) {
+        $stars = "*" * ($pan.Length - 4)
+        $stars + $pan.Substring($pan.Length - 4)
+    } else { $null }
+
     $out = @{
-        ok         = ($pan -ne $null)
-        pan        = $pan
-        lastFour   = $lastFour
-        expiry     = $expiry
-        brand      = $brand
+        ok          = ($pan -ne $null)
+        pan         = $maskedPan      # masked — never the real PAN
+        lastFour    = $lastFour
+        expiry      = $expiry
+        brand       = $brand
         entryMethod = "nfc"
-        cryptogram = $cryptogram
-        atr        = $atr
-        reader     = $readerName
-        error      = if ($pan) { $null } else { "Timed out waiting for card" }
+        cryptogram  = $cryptogram
+        atr         = $atr
+        reader      = $readerName
+        error       = if ($pan) { $null } else { "Timed out waiting for card" }
     }
     Write-Host "[DEBUG] Output: $(ConvertTo-Json $out -Compress)"
     Write-Output (ConvertTo-Json $out -Compress)
