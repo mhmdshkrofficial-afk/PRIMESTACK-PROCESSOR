@@ -2122,17 +2122,29 @@ if (require.main === module) {
     }, 1000);
 
     // --- Start Server ---
-    const server = app.listen(PORT, () => {
-        console.log('\x1b[32m✅ SERVER RUNNING on http://localhost:' + PORT + '\x1b[0m');
+    const server = app.listen(PORT, '0.0.0.0', () => {
+        // Resolve LAN IP for local network access
+        const os = require('os');
+        const nets = os.networkInterfaces();
+        let lanIP = 'localhost';
+        for (const name of Object.keys(nets)) {
+            for (const net of nets[name]) {
+                if (net.family === 'IPv4' && !net.internal && net.address.startsWith('192.168')) {
+                    lanIP = net.address;
+                }
+            }
+        }
+
+        console.log('\x1b[32m✅ SERVER RUNNING\x1b[0m');
+        console.log('\x1b[32m   Local:      http://localhost:' + PORT + '\x1b[0m');
+        console.log('\x1b[32m   Network:    http://' + lanIP + ':' + PORT + '  ← use this on Android app\x1b[0m');
         console.log('\x1b[34m👤 ADMIN: Username "Admin" | Password from ADMIN_API_KEY in .env\x1b[0m');
-        console.log('\x1b[36m📊 Dashboard:      http://localhost:' + PORT + '\x1b[0m');
-        console.log('\x1b[36m🏪 Merchant API:   POST /api/merchants/register\x1b[0m');
+        console.log('\x1b[36m📊 Dashboard:      http://' + lanIP + ':' + PORT + '\x1b[0m');
+        console.log('\x1b[36m🛒 Checkout:       http://' + lanIP + ':' + PORT + '/checkout\x1b[0m');
+        console.log('\x1b[36m⚙️  Admin Panel:    http://' + lanIP + ':' + PORT + '/admin\x1b[0m');
         console.log('\x1b[36m💳 Charge API:     POST /api/v1/charge\x1b[0m');
-        console.log('\x1b[36m📴 Offline Queue:  POST /api/v1/offline/queue\x1b[0m');
-        console.log('\x1b[36m🔄 Offline Sync:   POST /api/v1/offline/sync\x1b[0m');
         console.log('\x1b[36m❤️  Health Check:  GET  /api/v1/status\x1b[0m');
         console.log('\x1b[33m🔒 Security: Card validation, Secure Vault, Audit Logging enabled\x1b[0m');
-        console.log('\x1b[33m⚡ Performance: Rate Limiting, Performance Optimizer enabled\x1b[0m');
         console.log('\x1b[35m💰 Platform Fee: ' + (process.env.PLATFORM_FEE_PERCENT || '1.0') + '% per transaction\x1b[0m');
 
         // ── PC/SC WebSocket bridge (ACR122U on Windows) ──────────────────
