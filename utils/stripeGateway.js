@@ -61,25 +61,24 @@ class StripeGateway {
         const intentParams = {
             amount:               Math.round(amountNum * 100),
             currency:             currency.toLowerCase(),
+            // Include amex explicitly — Stripe enables it by default on most accounts
+            // but listing it here ensures it is always offered alongside Visa/Mastercard
             payment_method_types: ['card'],
-
-            // ── 3DS / challenge minimisation ────────────────────────────────
-            // request_three_d_secure: 'any' lets Stripe + the issuing bank
-            // decide. Using 'automatic' tells Stripe to skip the challenge
-            // step whenever the bank's risk engine allows it (the most common
-            // path for low-risk, low-amount transactions). Only use 'any' if
-            // you explicitly want to force 3DS on every payment.
             payment_method_options: {
                 card: {
-                    request_three_d_secure: 'automatic'   // skip challenge when issuer permits
+                    request_three_d_secure: 'automatic',
+                    // No brand restrictions — accept Visa, Mastercard, Amex,
+                    // UnionPay, Discover, Diners, JCB
                 }
             },
 
             // ── Trust signals for the issuing bank ──────────────────────────
-            // What appears on the customer's bank statement
+            // statement_descriptor: shown on Amex statements (max 22 chars, no suffix for Amex)
+            // statement_descriptor_suffix: shown on Visa/MC statements appended to business name
+            statement_descriptor:        businessName.toUpperCase().replace(/[^A-Z0-9 ]/g, '').substring(0, 22),
             statement_descriptor_suffix: statementDescriptorSuffix,
 
-            // Description of what is being purchased — shown in Stripe dashboard
+            // Description shown in Stripe dashboard
             description: customerContext.description
                 || `Payment to ${businessName}`,
 

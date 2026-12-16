@@ -442,8 +442,10 @@
                 <div class="brand-row">
                     <span class="brand-pill">VISA</span>
                     <span class="brand-pill">Mastercard</span>
-                    <span class="brand-pill">Amex</span>
+                    <span class="brand-pill" style="color:#2563eb;border-color:#2563eb;font-weight:700;">AMEX</span>
                     <span class="brand-pill">UnionPay</span>
+                    <span class="brand-pill">Discover</span>
+                    <span class="brand-pill">JCB</span>
                 </div>
                 <div class="stripe-wrapper" id="stripeWrapper">
                     <div id="card-element"></div>
@@ -539,7 +541,10 @@
                 },
                 invalid: { color: '#dc2626', iconColor: '#dc2626' }
             },
-            hidePostalCode: true   // removes the zip field — fewer fields = less friction
+            // Amex uses 15-digit PAN and 4-digit CVC —
+            // Stripe's card element handles both automatically.
+            // hidePostalCode removes the zip field for all brands.
+            hidePostalCode: true
         });
 
         cardElement.mount('#card-element');

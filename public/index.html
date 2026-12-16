@@ -330,7 +330,7 @@
                 }
                 stripe = Stripe(PUBLISHABLE_KEY);
                 elements = stripe.elements();
-                cardElement = elements.create('card', { style: { base: {} } });
+                cardElement = elements.create('card', { style: { base: {} }, hidePostalCode: true });
                 cardElement.mount('#stripe-card-element');
             } catch (err) {
                 console.error('[STRIPE] Failed to initialise:', err.message);
