@@ -103,26 +103,32 @@ class StripeGateway {
             const checkoutAt = customerContext.checkoutAt || (checkinAt + (nights * 86400));
             const dailyRate  = customerContext.dailyRate  || Math.round(amountNum * 100 / nights);
 
+            const lodgingEntry = {
+                checkin_at:  checkinAt,
+                checkout_at: checkoutAt,
+                booking_number: customerContext.bookingNumber
+                    || `BK${Date.now().toString(36).toUpperCase()}`,
+                fire_safety_act_compliance_indicator: true,
+                customer_service_phone_number:
+                    process.env.CUSTOMER_SERVICE_PHONE || '+18005551234',
+                no_show_indicator: false,
+                accommodation: {
+                    nights:            nights,
+                    daily_rate_amount: dailyRate,
+                    accommodation_type: customerContext.accommodationType || 'room'
+                },
+                total: {
+                    amount: Math.round(amountNum * 100)
+                }
+            };
+
+            // Only include renter_name if it has a non-empty value
+            if (customerContext.name && customerContext.name.trim()) {
+                lodgingEntry.renter_name = customerContext.name.trim();
+            }
+
             intentParams.payment_details = {
-                lodging_data: [{
-                    checkin_at:  checkinAt,
-                    checkout_at: checkoutAt,
-                    booking_number: customerContext.bookingNumber
-                        || `BK${Date.now().toString(36).toUpperCase()}`,
-                    fire_safety_act_compliance_indicator: true,
-                    customer_service_phone_number:
-                        process.env.CUSTOMER_SERVICE_PHONE || '+18005551234',
-                    renter_name: customerContext.name || null,
-                    no_show_indicator: false,
-                    accommodation: {
-                        nights:            nights,
-                        daily_rate_amount: dailyRate,
-                        accommodation_type: customerContext.accommodationType || 'room'
-                    },
-                    total: {
-                        amount: Math.round(amountNum * 100)
-                    }
-                }]
+                lodging_data: [lodgingEntry]
             };
         }
 
