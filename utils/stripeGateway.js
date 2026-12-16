@@ -65,8 +65,6 @@ class StripeGateway {
             payment_method_options: {
                 card: {
                     request_three_d_secure: 'automatic'
-                    // moto flag is passed during confirmCardPayment on the frontend
-                    // (Stripe requires confirm:true to set moto on PI creation)
                 }
             },
 

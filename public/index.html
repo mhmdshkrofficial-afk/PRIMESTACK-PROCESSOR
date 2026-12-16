@@ -442,50 +442,45 @@
                 if (!intentData.success) throw new Error(intentData.message || 'Failed to create payment');
 
                 const { clientSecret, paymentIntentId } = intentData;
-                pendingPaymentIntentId = paymentIntentId; // track so we can cancel if user abandons
+                pendingPaymentIntentId = paymentIntentId;
 
                 const email = $('customerEmail').value.trim();
-                const confirmParams = {
-                    payment_method: {
-                        card: cardElement,
-                        billing_details: { email: email || undefined }
-                    },
-                    return_url: window.location.href
-                };
-                if (radarSession) confirmParams.radar_options = { session: radarSession };
-                confirmParams.return_url = window.location.href;
-                confirmParams.payment_method_options = { card: { moto: true } };
-                const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, confirmParams);
 
-                if (error) {
-                    // Cancel the incomplete PI on Stripe so dashboard stays clean
-                    fetch('/api/cancel-payment-intent', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ paymentIntentId })
-                    }).catch(() => {});
-                    pendingPaymentIntentId = null;
+                // Create PaymentMethod from card element
+                const { error: pmError, paymentMethod } = await stripe.createPaymentMethod({
+                    type: 'card',
+                    card: cardElement,
+                    billing_details: { email: email || undefined }
+                });
+                if (pmError) throw new Error(pmError.message);
 
-                    $('stripe-card-errors').textContent = error.message;
+                // Confirm server-side with MOTO flag — bypasses SCA/3DS
+                const motoResp = await fetch('/api/confirm-moto-payment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        paymentMethodId: paymentMethod.id,
+                        paymentIntentId,
+                        amount, currency
+                    })
+                });
+                const motoResult = await motoResp.json();
+                pendingPaymentIntentId = null;
+
+                if (!motoResult.success) {
                     res.style.display = 'block';
                     res.className = 'bg-error';
-                    let msg = error.message;
-                    if (error.code === 'card_declined') msg = 'Card declined by bank. Try a different card.';
-                    if (error.code === 'insufficient_funds') msg = 'Insufficient funds on this card.';
-                    if (error.code === 'expired_card') msg = 'Card has expired.';
-                    if (error.code === 'incorrect_cvc') msg = 'Incorrect security code (CVC).';
-                    if (error.code === 'do_not_honor') msg = 'Card declined by bank. Contact your bank or try a different card.';
+                    let msg = motoResult.message || 'Payment declined';
+                    if (msg.includes('card_declined'))      msg = 'Card declined by bank. Try a different card.';
+                    if (msg.includes('insufficient_funds')) msg = 'Insufficient funds on this card.';
+                    if (msg.includes('expired_card'))       msg = 'Card has expired.';
+                    if (msg.includes('incorrect_cvc'))      msg = 'Incorrect security code (CVC).';
+                    if (msg.includes('do_not_honor'))       msg = 'Card declined by bank. Contact your bank or try a different card.';
                     res.innerText = `❌ ${msg}`;
-                } else if (paymentIntent.status === 'succeeded') {
-                    pendingPaymentIntentId = null;
-                    await fetch('/api/record-payment-result', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ paymentIntentId, amount, currency })
-                    });
+                } else {
                     res.style.display = 'block';
                     res.className = 'bg-success';
-                    res.innerText = `✅ Approved! TXN: ${paymentIntentId}`;
+                    res.innerText = `✅ Approved! TXN: ${motoResult.transactionId}`;
                     $('amt').value = '';
                     cardElement.clear();
                     if ($('dash').style.display === 'block') loadData();

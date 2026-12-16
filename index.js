@@ -1008,6 +1008,85 @@ app.post('/api/complete-tap-payment', strictRateLimiter, async (req, res) => {
 });
 
 /**
+ * POST /api/confirm-moto-payment
+ * Server-side confirmation with MOTO flag (SCA/PSD2 exemption).
+ * Flow:
+ *  1. Frontend calls stripe.createPaymentMethod({ type:'card', card:cardElement })
+ *  2. Frontend sends paymentMethodId + paymentIntentId here
+ *  3. Server confirms with moto:true — no 3DS triggered
+ */
+app.post('/api/confirm-moto-payment', strictRateLimiter, async (req, res) => {
+    const { paymentMethodId, paymentIntentId, amount, currency } = req.body;
+
+    if (!paymentMethodId || !paymentIntentId) {
+        return res.status(400).json({ success: false, message: 'paymentMethodId and paymentIntentId required' });
+    }
+
+    if (!stripeGateway.isEnabled()) {
+        return res.status(503).json({ success: false, message: 'Stripe not configured' });
+    }
+
+    try {
+        // Confirm with MOTO — this is the only way to set moto:true
+        const confirmed = await stripeGateway.stripe.paymentIntents.confirm(paymentIntentId, {
+            payment_method: paymentMethodId,
+            payment_method_options: {
+                card: {
+                    moto: true,
+                    request_three_d_secure: 'automatic'
+                }
+            },
+            return_url: process.env.STRIPE_RETURN_URL || 'https://primestack-processor.onrender.com/checkout'
+        });
+
+        // Verify status directly from Stripe
+        const verified  = await stripeGateway.retrievePaymentIntent(paymentIntentId);
+        const approved  = verified.status === 'succeeded';
+        const cardDetails = stripeGateway.extractCardDetails(verified);
+
+        const txnData = {
+            id:               generateTransactionId(),
+            cardType:         (cardDetails.brand.charAt(0).toUpperCase() + cardDetails.brand.slice(1)),
+            lastFour:         cardDetails.last4,
+            amount:           verified.amount / 100,
+            currency:         (currency || 'USD').toUpperCase(),
+            status:           approved ? 'Approved' : 'Declined',
+            responseCode:     approved ? '00' : '05',
+            settlementStatus: approved ? 'Settled' : 'N/A',
+            merchantAccount:  merchantSettings.accountNumber,
+            paymentIntentId,
+            gatewayProvider:  'stripe',
+            processingTimeMs: 0,
+            gpuProcessed:     false,
+            mfaVerified:      false,
+            encrypted:        true,
+            securityFlags:    { cardMasked: true, encrypted: true, auditLogged: true }
+        };
+
+        const savedTxn = database.insertTransaction(txnData);
+        auditLogger.logTransaction({ ...savedTxn, securityFlags: txnData.securityFlags });
+        auditLogger.logSecurityEvent({
+            type:        'moto_payment_complete',
+            description: `MOTO payment ${savedTxn.id} (${paymentIntentId}): ${savedTxn.status}`,
+            severity:    'info',
+            ip:          req.ip,
+            metadata:    { transactionId: savedTxn.id, paymentIntentId, status: savedTxn.status }
+        });
+
+        res.json({
+            success:       approved,
+            transactionId: savedTxn.id,
+            status:        savedTxn.status,
+            message:       approved ? 'Payment approved' : 'Payment declined'
+        });
+
+    } catch (err) {
+        console.error('[MOTO] Confirm failed:', err.message);
+        res.status(402).json({ success: false, message: err.message });
+    }
+});
+
+/**
  * GET /api/nfc/sessions
  * Returns recent NFC tap sessions for the admin dashboard (admin auth required).
  */

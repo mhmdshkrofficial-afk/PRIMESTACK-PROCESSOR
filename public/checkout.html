@@ -673,71 +673,49 @@
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    amount,
-                    currency,
-                    email:       email || null,
-                    description: desc  || null,
-                    mcc:         mcc,
-                    // Lodging details for MCC 7011
+                    amount, currency, email: email || null, description: desc || null, mcc,
                     name:        $('guestName') ? $('guestName').value.trim() || null : null,
-                    checkinAt:   $('checkinDate') && $('checkinDate').value
-                                    ? Math.floor(new Date($('checkinDate').value).getTime() / 1000) : null,
-                    checkoutAt:  $('checkoutDate') && $('checkoutDate').value
-                                    ? Math.floor(new Date($('checkoutDate').value).getTime() / 1000) : null,
-                    nights:      ($('checkinDate') && $('checkoutDate') && $('checkinDate').value && $('checkoutDate').value)
-                                    ? Math.max(1, Math.round((new Date($('checkoutDate').value) - new Date($('checkinDate').value)) / 86400000)) : 1,
+                    checkinAt:   $('checkinDate') && $('checkinDate').value ? Math.floor(new Date($('checkinDate').value).getTime()/1000) : null,
+                    checkoutAt:  $('checkoutDate') && $('checkoutDate').value ? Math.floor(new Date($('checkoutDate').value).getTime()/1000) : null,
+                    nights:      ($('checkinDate') && $('checkoutDate') && $('checkinDate').value && $('checkoutDate').value) ? Math.max(1, Math.round((new Date($('checkoutDate').value)-new Date($('checkinDate').value))/86400000)) : 1,
                     accommodationType: $('roomType') ? $('roomType').value : 'room'
                 })
             });
             const intent = await intentResp.json();
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
 
-            // 3. Confirm card payment with MOTO flag — skips SCA/3DS for
-            // hotel front-desk / POS transactions (SCA exemption for MOTO)
-            const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
-                payment_method: {
-                    card: cardElement,
-                    billing_details: { email: email || undefined }
-                },
-                return_url: window.location.href,
-                payment_method_options: {
-                    card: { moto: true }
-                }
+            // 3. Create PaymentMethod from card element (tokenises card — no raw PAN sent to server)
+            const { error: pmError, paymentMethod } = await stripe.createPaymentMethod({
+                type: 'card',
+                card: cardElement,
+                billing_details: { email: email || undefined }
             });
+            if (pmError) throw new Error(pmError.message);
 
-            if (error) {
-                // Friendly error messages
+            // 4. Confirm server-side with MOTO flag — bypasses SCA/3DS (hotel POS exemption)
+            const motoResp = await fetch('/api/confirm-moto-payment', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    paymentMethodId: paymentMethod.id,
+                    paymentIntentId: intent.paymentIntentId,
+                    amount, currency
+                })
+            });
+            const motoResult = await motoResp.json();
+
+            if (!motoResult.success) {
                 const msgs = {
-                    card_declined:                  'Your card was declined. Please try a different card.',
-                    insufficient_funds:             'Insufficient funds on this card.',
-                    expired_card:                   'This card has expired. Please use a different card.',
-                    incorrect_cvc:                  'Incorrect security code. Please check and try again.',
-                    do_not_honor:                   'Your bank declined this payment. Please contact your bank or try another card.',
-                    card_velocity_exceeded:         'Too many attempts on this card. Please try again later.',
-                    lost_card:                      'This card has been reported lost. Please use a different card.',
-                    stolen_card:                    'This card has been reported stolen. Please use a different card.',
-                    payment_intent_authentication_failure: 'Authentication failed. Please try again or use a different card.',
-                    authentication_required:        'Your bank requires authentication. Please try again and complete the verification step.'
+                    card_declined:       'Your card was declined. Please try a different card.',
+                    insufficient_funds:  'Insufficient funds on this card.',
+                    expired_card:        'This card has expired.',
+                    incorrect_cvc:       'Incorrect security code.',
+                    do_not_honor:        'Your bank declined this payment. Please contact your bank.'
                 };
-                // Cancel the incomplete PI silently
-                fetch('/api/cancel-payment-intent', {
-                    method:  'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ paymentIntentId: intent.paymentIntentId })
-                }).catch(() => {});
-                throw new Error(msgs[error.code] || error.message);
+                throw new Error(msgs[motoResult.code] || motoResult.message || 'Payment declined');
             }
 
-            if (paymentIntent.status === 'succeeded') {
-                // 4. Record result server-side
-                const rec = await fetch('/api/record-payment-result', {
-                    method:  'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ paymentIntentId: intent.paymentIntentId, amount, currency })
-                }).then(r => r.json());
-
-                showSuccess(amount, currency, email, rec.transactionId || intent.paymentIntentId);
-            }
+            showSuccess(amount, currency, email, motoResult.transactionId || intent.paymentIntentId);
 
         } catch (err) {
             showError(err.message || 'Something went wrong. Please try again.');
