@@ -487,8 +487,7 @@
 <script>
 (async () => {
     // ── URL params ──────────────────────────────────────────────────────────
-    // Supports: ?amount=50&currency=USD&desc=Order+123&merchant=My+Shop
-    const params  = new URLSearchParams(window.location.search);
+    const params    = new URLSearchParams(window.location.search);
     const fixedAmt  = parseFloat(params.get('amount'))  || null;
     const fixedCur  = (params.get('currency') || 'USD').toUpperCase();
     const desc      = params.get('desc')     || '';
@@ -561,6 +560,45 @@
             }
         });
 
+        // ── Handle 3DS redirect return ───────────────────────────────────
+        // When a bank requires a redirect-based 3DS challenge, Stripe redirects
+        // the customer away and back to return_url with ?payment_intent=pi_xxx
+        // We pick that up here and record the result without requiring re-entry.
+        const redirectPiId = params.get('payment_intent');
+        const redirectSecret = params.get('payment_intent_client_secret');
+        if (redirectPiId && redirectSecret) {
+            setLoading(true);
+            try {
+                const { paymentIntent, error } = await stripe.retrievePaymentIntent(redirectSecret);
+                if (error) throw new Error(error.message);
+                if (paymentIntent.status === 'succeeded') {
+                    const rec = await fetch('/api/record-payment-result', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            paymentIntentId: redirectPiId,
+                            amount: paymentIntent.amount / 100,
+                            currency: paymentIntent.currency.toUpperCase()
+                        })
+                    }).then(r => r.json());
+                    showSuccess(
+                        paymentIntent.amount / 100,
+                        paymentIntent.currency.toUpperCase(),
+                        '',
+                        rec.transactionId || redirectPiId
+                    );
+                } else if (paymentIntent.status === 'requires_payment_method') {
+                    showError('Authentication failed. Please try a different card.');
+                }
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                setLoading(false);
+            }
+            // Clean URL so refresh doesn't re-process
+            window.history.replaceState({}, '', window.location.pathname);
+        }
+
     } catch (err) {
         showError('Failed to load payment form. Please refresh the page.');
         return;
@@ -594,24 +632,29 @@
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
 
             // 3. Confirm card payment — Stripe handles 3DS if the bank requires it
+            // return_url is required for redirect-based 3DS (some banks redirect
+            // the customer to their bank page to authenticate, then back here)
             const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
                 payment_method: {
                     card: cardElement,
                     billing_details: { email: email || undefined }
-                }
+                },
+                return_url: window.location.href
             });
 
             if (error) {
                 // Friendly error messages
                 const msgs = {
-                    card_declined:       'Your card was declined. Please try a different card.',
-                    insufficient_funds:  'Insufficient funds on this card.',
-                    expired_card:        'This card has expired. Please use a different card.',
-                    incorrect_cvc:       'Incorrect security code. Please check and try again.',
-                    do_not_honor:        'Your bank declined this payment. Please contact your bank or try another card.',
-                    card_velocity_exceeded: 'Too many attempts on this card. Please try again later.',
-                    lost_card:           'This card has been reported lost. Please use a different card.',
-                    stolen_card:         'This card has been reported stolen. Please use a different card.'
+                    card_declined:                  'Your card was declined. Please try a different card.',
+                    insufficient_funds:             'Insufficient funds on this card.',
+                    expired_card:                   'This card has expired. Please use a different card.',
+                    incorrect_cvc:                  'Incorrect security code. Please check and try again.',
+                    do_not_honor:                   'Your bank declined this payment. Please contact your bank or try another card.',
+                    card_velocity_exceeded:         'Too many attempts on this card. Please try again later.',
+                    lost_card:                      'This card has been reported lost. Please use a different card.',
+                    stolen_card:                    'This card has been reported stolen. Please use a different card.',
+                    payment_intent_authentication_failure: 'Authentication failed. Please try again or use a different card.',
+                    authentication_required:        'Your bank requires authentication. Please try again and complete the verification step.'
                 };
                 // Cancel the incomplete PI silently
                 fetch('/api/cancel-payment-intent', {

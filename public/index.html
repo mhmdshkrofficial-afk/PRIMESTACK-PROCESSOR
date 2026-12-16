@@ -449,7 +449,8 @@
                     payment_method: {
                         card: cardElement,
                         billing_details: { email: email || undefined }
-                    }
+                    },
+                    return_url: window.location.href
                 };
                 if (radarSession) confirmParams.radar_options = { session: radarSession };
                 const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, confirmParams);
