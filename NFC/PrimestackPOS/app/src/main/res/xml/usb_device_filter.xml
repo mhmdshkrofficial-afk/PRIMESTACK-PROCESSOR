@@ -1,23 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     ACS Smart Card Reader USB device filters.
-    VID 0x072F covers the full ACS product line.
-    Common contactless reader PIDs:
-      ACR122U  = 0x2200
-      ACR1252U = 0x223B / 0x223E
-      ACR1281U = 0x2224
-      ACR1251U = 0x221A / 0x2229
+    Android requires DECIMAL integers — NOT hex strings.
+    VID 0x072F = 1839 decimal
+    PIDs:
+      ACR122U          0x2200 = 8704
+      ACR1252U-A1      0x223B = 8763
+      ACR1252U-A2      0x223E = 8766
+      ACR1252U PICC    0x2244 = 8772
+      ACR1281U-C1      0x2224 = 8740
+      ACR1251U-A1      0x221A = 8730
+      ACR1251U-A2      0x2229 = 8745
+      ACR1552U-M1      0x2303 = 8963
+      ACR1552U-M2      0x2308 = 8968
+      ACR1581U-C1      0x2301 = 8961
+      WalletMate II    0x2307 = 8967
 -->
 <resources>
-    <usb-device vendor-id="0x072F" product-id="0x2200" />  <!-- ACR122U -->
-    <usb-device vendor-id="0x072F" product-id="0x223B" />  <!-- ACR1252U-A1 -->
-    <usb-device vendor-id="0x072F" product-id="0x223E" />  <!-- ACR1252U-A2 -->
-    <usb-device vendor-id="0x072F" product-id="0x2244" />  <!-- ACR1252U PICC -->
-    <usb-device vendor-id="0x072F" product-id="0x2224" />  <!-- ACR1281U-C1 -->
-    <usb-device vendor-id="0x072F" product-id="0x221A" />  <!-- ACR1251U-A1 -->
-    <usb-device vendor-id="0x072F" product-id="0x2229" />  <!-- ACR1251U-A2 -->
-    <usb-device vendor-id="0x072F" product-id="0x2303" />  <!-- ACR1552U-M1 -->
-    <usb-device vendor-id="0x072F" product-id="0x2308" />  <!-- ACR1552U-M2 -->
-    <usb-device vendor-id="0x072F" product-id="0x2301" />  <!-- ACR1581U-C1 -->
-    <usb-device vendor-id="0x072F" product-id="0x2307" />  <!-- WalletMate II -->
+    <usb-device vendor-id="1839" product-id="8704" />  <!-- ACR122U -->
+    <usb-device vendor-id="1839" product-id="8763" />  <!-- ACR1252U-A1 -->
+    <usb-device vendor-id="1839" product-id="8766" />  <!-- ACR1252U-A2 -->
+    <usb-device vendor-id="1839" product-id="8772" />  <!-- ACR1252U PICC -->
+    <usb-device vendor-id="1839" product-id="8740" />  <!-- ACR1281U-C1 -->
+    <usb-device vendor-id="1839" product-id="8730" />  <!-- ACR1251U-A1 -->
+    <usb-device vendor-id="1839" product-id="8745" />  <!-- ACR1251U-A2 -->
+    <usb-device vendor-id="1839" product-id="8963" />  <!-- ACR1552U-M1 -->
+    <usb-device vendor-id="1839" product-id="8968" />  <!-- ACR1552U-M2 -->
+    <usb-device vendor-id="1839" product-id="8961" />  <!-- ACR1581U-C1 -->
+    <usb-device vendor-id="1839" product-id="8967" />  <!-- WalletMate II -->
+    <!-- Catch-all for any ACS reader not listed above -->
+    <usb-device vendor-id="1839" />
 </resources>

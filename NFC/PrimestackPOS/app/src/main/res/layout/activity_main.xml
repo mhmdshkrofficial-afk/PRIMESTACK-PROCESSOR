@@ -71,8 +71,21 @@
             android:textColor="#64748B"
             android:textSize="11sp"
             android:gravity="center"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="8dp"
             android:visibility="gone" />
+
+        <!-- Scan button — shown when no reader detected -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnScanReader"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:text="🔍  Scan for USB Reader"
+            android:textSize="13sp"
+            app:backgroundTint="#1E293B"
+            app:strokeColor="#334155"
+            app:strokeWidth="1dp"
+            android:layout_marginBottom="12dp"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
 
         <!-- ── Amount input ── -->
         <TextView

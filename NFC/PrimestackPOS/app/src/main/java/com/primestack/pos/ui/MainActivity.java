@@ -50,6 +50,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     private Spinner  spinnerCurrency, spinnerMcc;
     private GridLayout mccGrid;
     private com.google.android.material.button.MaterialButton btnCharge;
+    private com.google.android.material.button.MaterialButton btnScanReader;
 
     // State
     private AcsReaderManager      mReaderManager;
@@ -98,6 +99,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         tvTxnId         = findViewById(R.id.tvTxnId);
         resultCard      = findViewById(R.id.resultCard);
         btnCharge       = findViewById(R.id.btnCharge);
+        btnScanReader   = findViewById(R.id.btnScanReader);
         tvLog           = findViewById(R.id.tvLog);
         tvLog.setMovementMethod(new ScrollingMovementMethod());
     }
@@ -217,6 +219,12 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         findViewById(R.id.btnSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
 
+        btnScanReader.setOnClickListener(v -> {
+            setTapStatus("Scanning for USB reader...", "#F59E0B");
+            mReaderManager.scanForAttachedReaders();
+            Toast.makeText(this, "Scanning for USB reader — plug in ACS reader if not connected", Toast.LENGTH_LONG).show();
+        });
+
         btnCharge.setOnClickListener(v -> {
             if (mCardData != null && !mPaymentInProgress) processPayment();
         });
@@ -258,6 +266,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             tvReaderName.setVisibility(View.VISIBLE);
             readerStatusDot.setBackgroundResource(R.drawable.dot_green);
             setTapStatus("Reader ready — tap card to pay", "#94A3B8");
+            btnScanReader.setVisibility(View.GONE);
             log("Reader: " + readerName);
         });
     }
@@ -270,6 +279,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             tvReaderName.setVisibility(View.GONE);
             readerStatusDot.setBackgroundResource(R.drawable.dot_grey);
             setTapStatus("No reader — plug in ACS reader", "#EF4444");
+            btnScanReader.setVisibility(View.VISIBLE);
             mCardData = null;
             btnCharge.setEnabled(false);
             log("Reader disconnected");
