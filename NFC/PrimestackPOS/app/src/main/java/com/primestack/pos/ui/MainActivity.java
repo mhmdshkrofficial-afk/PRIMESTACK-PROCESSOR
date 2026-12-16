@@ -3,14 +3,20 @@ package com.primestack.pos.ui;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -31,9 +37,6 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * MainActivity — PRIMESTACK POS Terminal (Production)
- */
 public class MainActivity extends AppCompatActivity implements AcsReaderManager.ReaderListener {
 
     private static final String TAG            = "POS";
@@ -45,6 +48,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     private View     readerStatusDot, resultCard;
     private com.google.android.material.textfield.TextInputEditText etAmount;
     private Spinner  spinnerCurrency, spinnerMcc;
+    private GridLayout mccGrid;
     private com.google.android.material.button.MaterialButton btnCharge;
 
     // State
@@ -54,6 +58,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     private final ExecutorService mExecutor    = Executors.newSingleThreadExecutor();
     private volatile EmvCardReader.CardData mCardData          = null;
     private volatile boolean                mPaymentInProgress = false;
+    private int mSelectedMccIndex = 0;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
 
@@ -66,7 +71,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         mPrefs = getSharedPreferences("pos_prefs", MODE_PRIVATE);
         bindViews();
         setupCurrencySpinner();
-        setupMccSpinner();
+        setupMccGrid();
         setupClickListeners();
         setupBackPress();
 
@@ -86,6 +91,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         etAmount        = findViewById(R.id.etAmount);
         spinnerCurrency = findViewById(R.id.spinnerCurrency);
         spinnerMcc      = findViewById(R.id.spinnerMcc);
+        mccGrid         = findViewById(R.id.mccGrid);
         tvTapStatus     = findViewById(R.id.tvTapStatus);
         tvCardInfo      = findViewById(R.id.tvCardInfo);
         tvResult        = findViewById(R.id.tvResult);
@@ -96,10 +102,10 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         tvLog.setMovementMethod(new ScrollingMovementMethod());
     }
 
-    // ── Spinners ──────────────────────────────────────────────────────────
+    // ── Currency spinner ──────────────────────────────────────────────────
 
     private void setupCurrencySpinner() {
-        String[] currencies = {"AED", "USD", "EUR", "GBP", "SAR", "INR"};
+        String[] currencies = getResources().getStringArray(R.array.currency_codes);
         ArrayAdapter<String> a = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, currencies);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -109,22 +115,100 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             if (currencies[i].equals(saved)) { spinnerCurrency.setSelection(i); break; }
     }
 
-    private void setupMccSpinner() {
+    // ── MCC grid — all business types visible as tappable chips ──────────
+
+    private void setupMccGrid() {
+        String[] mccCodes  = getResources().getStringArray(R.array.mcc_codes);
         String[] mccLabels = getResources().getStringArray(R.array.mcc_labels);
-        ArrayAdapter<String> a = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, mccLabels);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerMcc.setAdapter(a);
-        String   saved    = mPrefs.getString(getString(R.string.pref_mcc), PrimestackApi.DEFAULT_MCC);
-        String[] mccCodes = getResources().getStringArray(R.array.mcc_codes);
+
+        // Restore saved MCC
+        String savedMcc = mPrefs.getString(getString(R.string.pref_mcc), PrimestackApi.DEFAULT_MCC);
         for (int i = 0; i < mccCodes.length; i++)
-            if (mccCodes[i].equals(saved)) { spinnerMcc.setSelection(i); break; }
+            if (mccCodes[i].equals(savedMcc)) { mSelectedMccIndex = i; break; }
+
+        // Also keep the hidden spinner in sync (used by selectedMcc())
+        ArrayAdapter<String> sa = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, mccLabels);
+        spinnerMcc.setAdapter(sa);
+        spinnerMcc.setSelection(mSelectedMccIndex);
+
+        int dp4  = dp(4);
+        int dp8  = dp(8);
+        int dp6  = dp(6);
+
+        mccGrid.removeAllViews();
+
+        for (int i = 0; i < mccLabels.length; i++) {
+            final int idx = i;
+
+            // Outer frame for padding / margin
+            FrameLayout chip = new FrameLayout(this);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width  = 0;
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f);
+            lp.rowSpec    = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+            lp.setMargins(dp4, dp4, dp4, dp4);
+            chip.setLayoutParams(lp);
+
+            // Inner text view
+            TextView tv = new TextView(this);
+            tv.setText(mccLabels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp8, dp6, dp8, dp6);
+            tv.setTypeface(null, Typeface.NORMAL);
+            tv.setLines(2);
+            tv.setMinLines(2);
+
+            if (i == mSelectedMccIndex) {
+                tv.setBackgroundColor(Color.parseColor("#2563EB"));
+                tv.setTextColor(Color.WHITE);
+                tv.setTypeface(null, Typeface.BOLD);
+            } else {
+                tv.setBackgroundColor(Color.parseColor("#1E293B"));
+                tv.setTextColor(Color.parseColor("#94A3B8"));
+            }
+
+            chip.addView(tv);
+            chip.setOnClickListener(v -> selectMcc(idx));
+            mccGrid.addView(chip);
+        }
+    }
+
+    private void selectMcc(int idx) {
+        String[] mccCodes = getResources().getStringArray(R.array.mcc_codes);
+
+        mSelectedMccIndex = idx;
+        spinnerMcc.setSelection(idx);
+        mPrefs.edit().putString(getString(R.string.pref_mcc), mccCodes[idx]).apply();
+
+        // Refresh chip colours
+        int dp6 = dp(6);
+        int dp8 = dp(8);
+        for (int i = 0; i < mccGrid.getChildCount(); i++) {
+            FrameLayout chip = (FrameLayout) mccGrid.getChildAt(i);
+            TextView    tv   = (TextView) chip.getChildAt(0);
+            if (i == idx) {
+                tv.setBackgroundColor(Color.parseColor("#2563EB"));
+                tv.setTextColor(Color.WHITE);
+                tv.setTypeface(null, Typeface.BOLD);
+            } else {
+                tv.setBackgroundColor(Color.parseColor("#1E293B"));
+                tv.setTextColor(Color.parseColor("#94A3B8"));
+                tv.setTypeface(null, Typeface.NORMAL);
+            }
+        }
     }
 
     private String selectedMcc() {
-        int      pos   = spinnerMcc.getSelectedItemPosition();
         String[] codes = getResources().getStringArray(R.array.mcc_codes);
-        return (pos >= 0 && pos < codes.length) ? codes[pos] : PrimestackApi.DEFAULT_MCC;
+        return (mSelectedMccIndex >= 0 && mSelectedMccIndex < codes.length)
+                ? codes[mSelectedMccIndex] : PrimestackApi.DEFAULT_MCC;
+    }
+
+    private int dp(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     // ── Click listeners ───────────────────────────────────────────────────
@@ -157,8 +241,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                             .setTitle("Exit POS")
                             .setMessage("Close the PRIMESTACK POS terminal?")
                             .setPositiveButton("Exit", (d, w) -> finish())
-                            .setNegativeButton("Cancel", null)
-                            .show();
+                            .setNegativeButton("Cancel", null).show();
                 }
             }
         });
@@ -170,9 +253,10 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     public void onReaderConnected(String readerName) {
         mMainHandler.post(() -> {
             tvReaderStatus.setText(getString(R.string.label_reader_connected));
-            tvReaderName.setText(readerName);
-            readerStatusDot.setBackgroundResource(R.drawable.dot_green);
             tvReaderStatus.setTextColor(Color.parseColor("#16A34A"));
+            tvReaderName.setText(readerName);
+            tvReaderName.setVisibility(View.VISIBLE);
+            readerStatusDot.setBackgroundResource(R.drawable.dot_green);
             setTapStatus("Reader ready — tap card to pay", "#94A3B8");
             log("Reader: " + readerName);
         });
@@ -182,9 +266,9 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
     public void onReaderDisconnected() {
         mMainHandler.post(() -> {
             tvReaderStatus.setText(getString(R.string.label_reader_disconnected));
-            tvReaderName.setText("");
+            tvReaderStatus.setTextColor(Color.parseColor("#EF4444"));
+            tvReaderName.setVisibility(View.GONE);
             readerStatusDot.setBackgroundResource(R.drawable.dot_grey);
-            tvReaderStatus.setTextColor(Color.parseColor("#94A3B8"));
             setTapStatus("No reader — plug in ACS reader", "#EF4444");
             mCardData = null;
             btnCharge.setEnabled(false);
@@ -233,15 +317,15 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                 postError("PPSE select failed — tap again"); return;
             }
 
-            byte[]   aid   = extractFirstAid(response, len);
-            String   brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : null;
+            byte[] aid   = extractFirstAid(response, len);
+            String brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : null;
 
             if (aid == null) {
                 String[][] fallbacks = {
-                    {EmvCardReader.AID_VISA,        "Visa"},
-                    {EmvCardReader.AID_MASTERCARD,  "Mastercard"},
-                    {EmvCardReader.AID_AMEX,        "Amex"},
-                    {EmvCardReader.AID_DISCOVER,    "Discover"}
+                    {EmvCardReader.AID_VISA,       "Visa"},
+                    {EmvCardReader.AID_MASTERCARD, "Mastercard"},
+                    {EmvCardReader.AID_AMEX,       "Amex"},
+                    {EmvCardReader.AID_DISCOVER,   "Discover"}
                 };
                 for (String[] fb : fallbacks) {
                     byte[] fbAid = EmvCardReader.hexToBytes(fb[0]);
@@ -288,7 +372,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             log("Card: " + bf + " ****" + lf);
             mMainHandler.post(() -> {
                 setTapStatus("Card ready — press Charge", "#16A34A");
-                tvCardInfo.setText(bf + " ending in " + lf);
+                tvCardInfo.setText(bf + " ****" + lf);
                 tvCardInfo.setVisibility(View.VISIBLE);
                 btnCharge.setEnabled(true);
                 btnCharge.setText("Charge " + bf + " ****" + lf);
@@ -360,13 +444,10 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         resultCard.setVisibility(View.GONE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        mPrefs.edit()
-                .putString(getString(R.string.pref_currency), currency)
-                .putString(getString(R.string.pref_mcc), mcc)
-                .apply();
+        mPrefs.edit().putString(getString(R.string.pref_currency), currency).apply();
 
         mExecutor.execute(() -> {
-            PrimestackApi        api    = new PrimestackApi(finalUrl, merchantKey);
+            PrimestackApi           api = new PrimestackApi(finalUrl, merchantKey);
             PrimestackApi.ApiResult res = api.processNfcPayment(
                     card.pan, card.lastFour, card.cardBrand, card.expiry,
                     finalAmount, currency, card.entryMethod,
@@ -385,8 +466,8 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             tvResult.setText("✓  " + currency + " "
                     + String.format(Locale.US, "%.2f", amount) + "  APPROVED");
             tvResult.setTextColor(Color.parseColor("#16A34A"));
-            tvTxnId.setText("TXN: " + (result.transactionId != null
-                    ? result.transactionId : result.tapSessionId));
+            tvTxnId.setText(result.transactionId != null
+                    ? result.transactionId : result.tapSessionId);
             setTapStatus("Approved ✓", "#16A34A");
             log("APPROVED TXN=" + result.transactionId + " " + result.processingTimeMs + "ms");
             mMainHandler.postDelayed(this::resetForNextTap, RESET_DELAY_MS);
@@ -421,7 +502,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         etAmount.setText("");
         resultCard.setVisibility(View.GONE);
         setTapStatus(mReaderManager.isConnected()
-                ? "Ready — tap card to pay" : "No reader — plug in ACS reader",
+                ? "Tap card to pay" : "No reader — plug in ACS reader",
                 mReaderManager.isConnected() ? "#94A3B8" : "#EF4444");
     }
 

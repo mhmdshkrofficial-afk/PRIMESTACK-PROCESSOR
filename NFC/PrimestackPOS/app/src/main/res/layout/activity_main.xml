@@ -1,218 +1,258 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="#0D1117"
-    android:padding="20dp">
+    android:fillViewport="true">
 
-    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginBottom="24dp">
+        android:orientation="vertical"
+        android:padding="16dp">
 
-        <TextView
-            android:layout_width="0dp"
+        <!-- ── Header ── -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="PRIMESTACK POS"
-            android:textColor="#E2E8F0"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
 
-        <ImageButton
-            android:id="@+id/btnSettings"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Settings"
-            android:src="@android:drawable/ic_menu_preferences"
-            android:tint="#94A3B8" />
-    </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-    <!-- Reader status pill -->
-    <LinearLayout
-        android:id="@+id/readerStatusRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="#1E293B"
-        android:padding="12dp"
-        android:layout_marginBottom="20dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="PRIMESTACK POS"
+                    android:textColor="#E2E8F0"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
 
-        <View
-            android:id="@+id/readerStatusDot"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:background="@drawable/dot_grey"
-            android:layout_marginEnd="10dp" />
+                <TextView
+                    android:id="@+id/tvReaderStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_reader_disconnected"
+                    android:textColor="#EF4444"
+                    android:textSize="11sp"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvReaderStatus"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/label_reader_disconnected"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
+            <View
+                android:id="@+id/readerStatusDot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:background="@drawable/dot_grey"
+                android:layout_marginEnd="8dp" />
 
+            <ImageButton
+                android:id="@+id/btnSettings"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Settings"
+                android:src="@android:drawable/ic_menu_preferences"
+                android:tint="#94A3B8" />
+        </LinearLayout>
+
+        <!-- Reader name pill -->
         <TextView
             android:id="@+id/tvReaderName"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#64748B"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Merchant category (MCC) selector -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/label_merchant_category"
-        android:textColor="#94A3B8"
-        android:textSize="12sp"
-        android:layout_marginBottom="4dp" />
-
-    <Spinner
-        android:id="@+id/spinnerMcc"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="#1E293B"
-        android:layout_marginBottom="12dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:popupBackground="#1E293B" />
-
-    <!-- Currency selector -->
-    <Spinner
-        android:id="@+id/spinnerCurrency"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="#1E293B"
-        android:layout_marginBottom="12dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:popupBackground="#1E293B" />
-
-    <!-- Amount input -->
-    <com.google.android.material.textfield.TextInputLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="20dp"
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-        app:boxStrokeColor="#334155"
-        app:hintTextColor="#94A3B8">
-
-        <com.google.android.material.textfield.TextInputEditText
-            android:id="@+id/etAmount"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Amount"
-            android:inputType="numberDecimal"
-            android:textColor="#E2E8F0"
-            android:textColorHint="#64748B"
-            android:textSize="32sp"
-            android:gravity="center"
-            android:paddingTop="16dp"
-            android:paddingBottom="16dp" />
-    </com.google.android.material.textfield.TextInputLayout>
-
-    <!-- NFC tap area -->
-    <LinearLayout
-        android:id="@+id/tapArea"
-        android:layout_width="match_parent"
-        android:layout_height="180dp"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:background="@drawable/bg_tap_area"
-        android:layout_marginBottom="20dp"
-        android:clickable="true"
-        android:focusable="true">
-
-        <TextView
-            android:id="@+id/tvTapIcon"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📡"
-            android:textSize="48sp" />
-
-        <TextView
-            android:id="@+id/tvTapStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/status_ready"
-            android:textColor="#94A3B8"
-            android:textSize="15sp"
-            android:layout_marginTop="12dp"
-            android:gravity="center" />
-
-        <TextView
-            android:id="@+id/tvCardInfo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#64748B"
-            android:textSize="12sp"
-            android:layout_marginTop="6dp"
-            android:visibility="gone" />
-    </LinearLayout>
-
-    <!-- Charge button -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnCharge"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:text="Tap Card to Charge"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        app:backgroundTint="#2563EB"
-        android:layout_marginBottom="12dp"
-        android:enabled="false" />
-
-    <!-- Result card -->
-    <LinearLayout
-        android:id="@+id/resultCard"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:background="#1E293B"
-        android:padding="16dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:gravity="center" />
-
-        <TextView
-            android:id="@+id/tvTxnId"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:background="#1E293B"
+            android:padding="8dp"
             android:textColor="#64748B"
             android:textSize="11sp"
             android:gravity="center"
-            android:layout_marginTop="6dp" />
+            android:layout_marginBottom="16dp"
+            android:visibility="gone" />
+
+        <!-- ── Amount input ── -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="AMOUNT"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:letterSpacing="0.1"
+            android:layout_marginBottom="6dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                app:boxStrokeColor="#334155"
+                app:hintTextColor="#94A3B8">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etAmount"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="0.00"
+                    android:inputType="numberDecimal"
+                    android:textColor="#E2E8F0"
+                    android:textColorHint="#475569"
+                    android:textSize="28sp"
+                    android:gravity="center"
+                    android:padding="14dp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <!-- Currency selector -->
+            <LinearLayout
+                android:layout_width="90dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="CURRENCY"
+                    android:textColor="#64748B"
+                    android:textSize="10sp"
+                    android:layout_marginBottom="4dp" />
+
+                <Spinner
+                    android:id="@+id/spinnerCurrency"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:background="#1E293B"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="4dp"
+                    android:popupBackground="#1E293B" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ── Business Type (MCC) — all options visible ── -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="BUSINESS TYPE"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:letterSpacing="0.1"
+            android:layout_marginBottom="8dp" />
+
+        <!-- MCC grid — 3 columns, all categories visible without scrolling -->
+        <GridLayout
+            android:id="@+id/mccGrid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:columnCount="3"
+            android:layout_marginBottom="16dp" />
+
+        <!-- Hidden spinner kept for compatibility with MainActivity selectedMcc() -->
+        <Spinner
+            android:id="@+id/spinnerMcc"
+            android:layout_width="1dp"
+            android:layout_height="1dp"
+            android:visibility="gone" />
+
+        <!-- ── NFC tap area ── -->
+        <LinearLayout
+            android:id="@+id/tapArea"
+            android:layout_width="match_parent"
+            android:layout_height="140dp"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:background="@drawable/bg_tap_area"
+            android:layout_marginBottom="12dp"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📡"
+                android:textSize="36sp" />
+
+            <TextView
+                android:id="@+id/tvTapStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/status_ready"
+                android:textColor="#94A3B8"
+                android:textSize="14sp"
+                android:layout_marginTop="8dp"
+                android:gravity="center" />
+
+            <TextView
+                android:id="@+id/tvCardInfo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#64748B"
+                android:textSize="12sp"
+                android:layout_marginTop="4dp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- ── Charge button ── -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCharge"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:text="Tap Card to Charge"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="#2563EB"
+            android:layout_marginBottom="12dp"
+            android:enabled="false" />
+
+        <!-- ── Result card ── -->
+        <LinearLayout
+            android:id="@+id/resultCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#1E293B"
+            android:padding="16dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:gravity="center" />
+
+            <TextView
+                android:id="@+id/tvTxnId"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#64748B"
+                android:textSize="11sp"
+                android:gravity="center"
+                android:fontFamily="monospace"
+                android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <!-- ── Transaction log ── -->
+        <TextView
+            android:id="@+id/tvLog"
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:background="#0F172A"
+            android:padding="8dp"
+            android:textColor="#475569"
+            android:textSize="10sp"
+            android:fontFamily="monospace"
+            android:scrollbars="vertical" />
+
     </LinearLayout>
-
-    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-
-    <!-- Transaction log -->
-    <TextView
-        android:id="@+id/tvLog"
-        android:layout_width="match_parent"
-        android:layout_height="80dp"
-        android:background="#0F172A"
-        android:padding="8dp"
-        android:textColor="#475569"
-        android:textSize="10sp"
-        android:fontFamily="monospace"
-        android:scrollbars="vertical" />
-
-</LinearLayout>
+</ScrollView>
