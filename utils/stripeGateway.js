@@ -61,14 +61,12 @@ class StripeGateway {
         const intentParams = {
             amount:               Math.round(amountNum * 100),
             currency:             currency.toLowerCase(),
-            // Include amex explicitly — Stripe enables it by default on most accounts
-            // but listing it here ensures it is always offered alongside Visa/Mastercard
             payment_method_types: ['card'],
             payment_method_options: {
                 card: {
-                    request_three_d_secure: 'automatic',
-                    // No brand restrictions — accept Visa, Mastercard, Amex,
-                    // UnionPay, Discover, Diners, JCB
+                    request_three_d_secure: 'automatic'
+                    // moto flag is passed during confirmCardPayment on the frontend
+                    // (Stripe requires confirm:true to set moto on PI creation)
                 }
             },
 

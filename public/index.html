@@ -453,6 +453,8 @@
                     return_url: window.location.href
                 };
                 if (radarSession) confirmParams.radar_options = { session: radarSession };
+                confirmParams.return_url = window.location.href;
+                confirmParams.payment_method_options = { card: { moto: true } };
                 const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, confirmParams);
 
                 if (error) {

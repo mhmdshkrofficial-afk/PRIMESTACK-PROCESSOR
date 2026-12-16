@@ -692,15 +692,17 @@
             const intent = await intentResp.json();
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');
 
-            // 3. Confirm card payment — Stripe handles 3DS if the bank requires it
-            // return_url is required for redirect-based 3DS (some banks redirect
-            // the customer to their bank page to authenticate, then back here)
+            // 3. Confirm card payment with MOTO flag — skips SCA/3DS for
+            // hotel front-desk / POS transactions (SCA exemption for MOTO)
             const { error, paymentIntent } = await stripe.confirmCardPayment(intent.clientSecret, {
                 payment_method: {
                     card: cardElement,
                     billing_details: { email: email || undefined }
                 },
-                return_url: window.location.href
+                return_url: window.location.href,
+                payment_method_options: {
+                    card: { moto: true }
+                }
             });
 
             if (error) {
