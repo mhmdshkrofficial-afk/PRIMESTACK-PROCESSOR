@@ -9,14 +9,16 @@ import android.os.Looper;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.acs.smartcard.Reader;
 import com.primestack.pos.BuildConfig;
 import com.primestack.pos.R;
 import com.primestack.pos.nfc.AcsReaderManager;
@@ -26,80 +28,54 @@ import com.primestack.pos.network.PrimestackApi;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * MainActivity — PRIMESTACK POS Terminal
- *
- * Flow:
- *  1. ACS reader connects via USB
- *  2. Cashier enters amount
- *  3. Customer taps contactless card / phone
- *  4. onCardPresented fires → background thread reads EMV data (SELECT PPSE → SELECT AID →
- *     GET PROCESSING OPTIONS → READ RECORDs)
- *  5. Extracted card data is posted to /api/process-nfc-payment
- *  6. Result displayed with approval / decline status
+ * MainActivity — PRIMESTACK POS Terminal (Production)
  */
 public class MainActivity extends AppCompatActivity implements AcsReaderManager.ReaderListener {
 
-    private static final String TAG = "POS-MainActivity";
+    private static final String TAG            = "POS";
+    private static final int    RESET_DELAY_MS = 5000;
 
-    // Slot 0 = contactless (PICC) on most ACS dual-interface readers
-    private static final int SLOT_CONTACTLESS = 0;
-
-    // ── Views (kept as fields to avoid repeated findViewById) ─────────────
-    private TextView tvReaderStatus;
-    private TextView tvReaderName;
-    private View readerStatusDot;
+    // Views
+    private TextView tvReaderStatus, tvReaderName, tvTapStatus, tvCardInfo,
+                     tvResult, tvTxnId, tvLog;
+    private View     readerStatusDot, resultCard;
     private com.google.android.material.textfield.TextInputEditText etAmount;
-    private Spinner spinnerCurrency;
-    private Spinner spinnerMcc;
-    private TextView tvTapStatus;
-    private TextView tvCardInfo;
-    private TextView tvResult;
-    private TextView tvTxnId;
-    private View resultCard;
+    private Spinner  spinnerCurrency, spinnerMcc;
     private com.google.android.material.button.MaterialButton btnCharge;
-    private TextView tvLog;
 
-    // ── State ──────────────────────────────────────────────────────────────
-    private AcsReaderManager mReaderManager;
-    private SharedPreferences mPrefs;
-    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
-
-    // Card data read from the NFC tap (populated in background thread)
-    private volatile EmvCardReader.CardData mCardData;
-    private volatile int mActiveSlot = SLOT_CONTACTLESS;
-    private volatile boolean mPaymentInProgress = false;
+    // State
+    private AcsReaderManager      mReaderManager;
+    private SharedPreferences     mPrefs;
+    private final Handler         mMainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService mExecutor    = Executors.newSingleThreadExecutor();
+    private volatile EmvCardReader.CardData mCardData          = null;
+    private volatile boolean                mPaymentInProgress = false;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
         mPrefs = getSharedPreferences("pos_prefs", MODE_PRIVATE);
-
         bindViews();
         setupCurrencySpinner();
         setupMccSpinner();
         setupClickListeners();
+        setupBackPress();
 
         mReaderManager = AcsReaderManager.getInstance(this);
         mReaderManager.setListener(this);
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        mReaderManager.registerReceiver();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        mReaderManager.unregisterReceiver();
-    }
+    @Override protected void onResume()  { super.onResume();  mReaderManager.registerReceiver(); }
+    @Override protected void onDestroy() { super.onDestroy(); mReaderManager.unregisterReceiver(); mExecutor.shutdown(); }
 
     // ── View binding ──────────────────────────────────────────────────────
 
@@ -120,67 +96,70 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         tvLog.setMovementMethod(new ScrollingMovementMethod());
     }
 
+    // ── Spinners ──────────────────────────────────────────────────────────
+
     private void setupCurrencySpinner() {
         String[] currencies = {"AED", "USD", "EUR", "GBP", "SAR", "INR"};
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+        ArrayAdapter<String> a = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, currencies);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerCurrency.setAdapter(adapter);
-
-        // Restore last-used currency
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerCurrency.setAdapter(a);
         String saved = mPrefs.getString(getString(R.string.pref_currency), "AED");
-        for (int i = 0; i < currencies.length; i++) {
+        for (int i = 0; i < currencies.length; i++)
             if (currencies[i].equals(saved)) { spinnerCurrency.setSelection(i); break; }
-        }
     }
 
-    /**
-     * Merchant Category Code selector. Defaults to 7011 — Lodging (Hotels).
-     */
     private void setupMccSpinner() {
-        final String[] mccCodes  = getResources().getStringArray(R.array.mcc_codes);
-        final String[] mccLabels = getResources().getStringArray(R.array.mcc_labels);
-
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+        String[] mccLabels = getResources().getStringArray(R.array.mcc_labels);
+        ArrayAdapter<String> a = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, mccLabels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerMcc.setAdapter(adapter);
-
-        // Restore last-used category (default: 7011 hotel/lodging)
-        String saved = mPrefs.getString(getString(R.string.pref_mcc),
-                PrimestackApi.DEFAULT_MCC);
-        for (int i = 0; i < mccCodes.length; i++) {
-            if (mccCodes[i].equals(saved)) { spinnerMcc.setSelection(i); break; }
-        }
-    }
-
-    /** Currently selected MCC code, falling back to 7011. */
-    private String selectedMcc() {
-        int pos = spinnerMcc != null ? spinnerMcc.getSelectedItemPosition() : 0;
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerMcc.setAdapter(a);
+        String   saved    = mPrefs.getString(getString(R.string.pref_mcc), PrimestackApi.DEFAULT_MCC);
         String[] mccCodes = getResources().getStringArray(R.array.mcc_codes);
-        if (pos < 0 || pos >= mccCodes.length) return PrimestackApi.DEFAULT_MCC;
-        return mccCodes[pos];
+        for (int i = 0; i < mccCodes.length; i++)
+            if (mccCodes[i].equals(saved)) { spinnerMcc.setSelection(i); break; }
     }
+
+    private String selectedMcc() {
+        int      pos   = spinnerMcc.getSelectedItemPosition();
+        String[] codes = getResources().getStringArray(R.array.mcc_codes);
+        return (pos >= 0 && pos < codes.length) ? codes[pos] : PrimestackApi.DEFAULT_MCC;
+    }
+
+    // ── Click listeners ───────────────────────────────────────────────────
 
     private void setupClickListeners() {
         findViewById(R.id.btnSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
 
         btnCharge.setOnClickListener(v -> {
-            if (mCardData != null) {
-                processPayment();
-            }
+            if (mCardData != null && !mPaymentInProgress) processPayment();
         });
 
-        // Tapping the tap-area primes the reader for the next card
         findViewById(R.id.tapArea).setOnClickListener(v -> {
-            if (mReaderManager.isConnected()) {
-                setTapStatus("Ready — tap your card", "#94A3B8");
-                mCardData = null;
-                btnCharge.setEnabled(false);
-                btnCharge.setText("Tap Card to Charge");
-            } else {
-                Toast.makeText(this, "No reader connected", Toast.LENGTH_SHORT).show();
+            if (!mReaderManager.isConnected()) {
+                Toast.makeText(this, "Connect the ACS reader first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            resetForNextTap();
+        });
+    }
+
+    private void setupBackPress() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (mPaymentInProgress) {
+                    Toast.makeText(MainActivity.this,
+                            "Payment in progress — please wait", Toast.LENGTH_SHORT).show();
+                } else {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Exit POS")
+                            .setMessage("Close the PRIMESTACK POS terminal?")
+                            .setPositiveButton("Exit", (d, w) -> finish())
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                }
             }
         });
     }
@@ -215,24 +194,20 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
     @Override
     public void onCardPresented(int slotNum) {
-        mActiveSlot = slotNum;
         mMainHandler.post(() -> {
             setTapStatus("Reading card…", "#F59E0B");
             tvCardInfo.setVisibility(View.GONE);
             resultCard.setVisibility(View.GONE);
             log("Card detected on slot " + slotNum);
         });
-
-        // Read card data on a background thread
-        new Thread(() -> readEmvCard(slotNum)).start();
+        mExecutor.execute(() -> readEmvCard(slotNum));
     }
 
     @Override
     public void onCardRemoved(int slotNum) {
         mMainHandler.post(() -> {
-            if (!mPaymentInProgress) {
+            if (!mPaymentInProgress)
                 setTapStatus("Card removed — tap again to pay", "#94A3B8");
-            }
         });
     }
 
@@ -246,127 +221,90 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
     // ── EMV card reading ──────────────────────────────────────────────────
 
-    /**
-     * Full EMV contactless read sequence:
-     *   Power on → SELECT PPSE → SELECT AID → GET PROCESSING OPTIONS → READ RECORDs
-     *
-     * Runs on a background thread.
-     */
     private void readEmvCard(int slotNum) {
-        Reader reader = mReaderManager.getReader();
         byte[] response = new byte[258];
         int len;
-
         try {
-            // Step 1: Power on the card
             byte[] atr = mReaderManager.powerOn(slotNum);
-            if (atr == null) {
-                postError("Failed to power on card");
-                return;
-            }
-            log("ATR: " + EmvCardReader.bytesToHex(atr, 0, atr.length));
+            if (atr == null) { postError("Failed to power on card"); return; }
 
-            // Step 2: SELECT PPSE
             len = mReaderManager.transmit(slotNum, EmvCardReader.SELECT_PPSE, response);
             if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                postError("PPSE select failed");
-                return;
+                postError("PPSE select failed — tap again"); return;
             }
-            log("PPSE response: " + EmvCardReader.bytesToHex(response, 0, len));
 
-            // Step 3: Find the first AID in the PPSE FCI
-            byte[] aid = extractFirstAid(response, len);
-            String brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : "Card";
+            byte[]   aid   = extractFirstAid(response, len);
+            String   brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : null;
 
             if (aid == null) {
-                // No AID found in PPSE — try well-known Visa / MC AIDs
-                aid = EmvCardReader.hexToBytes(EmvCardReader.AID_MASTERCARD);
-                brand = "Mastercard";
-                log("No AID in PPSE — trying Mastercard AID");
-            }
-
-            // Step 4: SELECT application AID
-            byte[] selectAid = EmvCardReader.buildSelectAid(aid);
-            len = mReaderManager.transmit(slotNum, selectAid, response);
-            if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                // Try Visa if Mastercard failed
-                aid = EmvCardReader.hexToBytes(EmvCardReader.AID_VISA);
-                brand = "Visa";
-                selectAid = EmvCardReader.buildSelectAid(aid);
-                len = mReaderManager.transmit(slotNum, selectAid, response);
-                if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                    postError("AID select failed");
-                    return;
+                String[][] fallbacks = {
+                    {EmvCardReader.AID_VISA,        "Visa"},
+                    {EmvCardReader.AID_MASTERCARD,  "Mastercard"},
+                    {EmvCardReader.AID_AMEX,        "Amex"},
+                    {EmvCardReader.AID_DISCOVER,    "Discover"}
+                };
+                for (String[] fb : fallbacks) {
+                    byte[] fbAid = EmvCardReader.hexToBytes(fb[0]);
+                    int    r     = mReaderManager.transmit(slotNum,
+                                       EmvCardReader.buildSelectAid(fbAid), response);
+                    if (r > 0 && EmvCardReader.isSuccess(response, r)) {
+                        aid = fbAid; brand = fb[1]; break;
+                    }
                 }
             }
-            log("AID selected: " + brand + " (" + EmvCardReader.bytesToHex(aid, 0, aid.length) + ")");
+            if (aid == null) { postError("No payment application on card"); return; }
 
-            // Step 5: GET PROCESSING OPTIONS
-            len = mReaderManager.transmit(slotNum, EmvCardReader.GET_PROCESSING_OPTIONS, response);
+            len = mReaderManager.transmit(slotNum, EmvCardReader.buildSelectAid(aid), response);
             if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                postError("GPO failed");
-                return;
+                postError("AID select failed"); return;
             }
 
-            // Collect all TLV data for parsing
-            byte[] allTlv = new byte[4096];
-            int totalLen = 0;
-            System.arraycopy(response, 0, allTlv, totalLen, len);
-            totalLen += len;
+            len = mReaderManager.transmit(slotNum, EmvCardReader.GET_PROCESSING_OPTIONS, response);
+            if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
+                postError("GPO failed"); return;
+            }
 
-            // Step 6: Read records (AFL from GPO response, or brute-force SFI 1–3, records 1–8)
-            for (int sfi = 1; sfi <= 3; sfi++) {
+            byte[] allTlv = new byte[8192];
+            int    total  = 0;
+            if (len > 0) { System.arraycopy(response, 0, allTlv, 0, len); total = len; }
+
+            for (int sfi = 1; sfi <= 10; sfi++) {
                 for (int rec = 1; rec <= 8; rec++) {
-                    byte[] readRec = EmvCardReader.buildReadRecord(sfi, rec);
-                    len = mReaderManager.transmit(slotNum, readRec, response);
-                    if (len < 2) break;
-                    if (!EmvCardReader.isSuccess(response, len)) break; // No more records in this SFI
-                    if (totalLen + len <= allTlv.length) {
-                        System.arraycopy(response, 0, allTlv, totalLen, len);
-                        totalLen += len;
+                    int rl = mReaderManager.transmit(slotNum,
+                                 EmvCardReader.buildReadRecord(sfi, rec), response);
+                    if (rl < 2 || !EmvCardReader.isSuccess(response, rl)) break;
+                    if (total + rl <= allTlv.length) {
+                        System.arraycopy(response, 0, allTlv, total, rl); total += rl;
                     }
                 }
             }
 
-            // Step 7: Parse all collected TLV data
-            EmvCardReader.CardData card = EmvCardReader.parseCardData(allTlv, totalLen, brand);
-
-            if (card.pan == null) {
-                postError("Could not read card number from chip");
-                return;
-            }
+            EmvCardReader.CardData card = EmvCardReader.parseCardData(allTlv, total, brand);
+            if (card.pan == null) { postError("Could not read card — tap again"); return; }
 
             mCardData = card;
-            log("Card: " + brand + " ****" + card.lastFour + " exp " + card.expiry);
-
-            // Update UI on main thread — capture effectively-final copies for lambda
-            final String brandFinal = brand;
-            final String lastFourFinal = card.lastFour;
+            final String bf = (brand != null) ? brand : "Card";
+            final String lf = card.lastFour;
+            log("Card: " + bf + " ****" + lf);
             mMainHandler.post(() -> {
                 setTapStatus("Card ready — press Charge", "#16A34A");
-                tvCardInfo.setText(brandFinal + " ending in " + lastFourFinal);
+                tvCardInfo.setText(bf + " ending in " + lf);
                 tvCardInfo.setVisibility(View.VISIBLE);
                 btnCharge.setEnabled(true);
-                btnCharge.setText("Charge " + brandFinal + " ****" + lastFourFinal);
+                btnCharge.setText("Charge " + bf + " ****" + lf);
             });
-
         } catch (Exception e) {
             Log.e(TAG, "EMV read error", e);
-            postError("Card read error: " + e.getMessage());
+            postError("Card read error — tap again");
         }
     }
 
-    /**
-     * Walk the PPSE FCI response and return the bytes of the first application AID (tag 4F).
-     */
     private byte[] extractFirstAid(byte[] data, int len) {
         for (int i = 0; i < len - 2; i++) {
             if ((data[i] & 0xFF) == EmvCardReader.TAG_DIRECTORY_ENTRY) {
-                // Found a Directory Entry (0x61) — scan its children for AID (0x4F)
                 int dirLen = data[i + 1] & 0xFF;
-                int j = i + 2;
-                int end = j + dirLen;
-                while (j < end - 1 && j < len) {
+                int j = i + 2, end = j + dirLen;
+                while (j < end - 1 && j < len - 1) {
                     if ((data[j] & 0xFF) == EmvCardReader.TAG_AID) {
                         int aidLen = data[j + 1] & 0xFF;
                         if (j + 2 + aidLen <= len) {
@@ -375,6 +313,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                             return aid;
                         }
                     }
+                    if (j + 1 >= len) break;
                     j += 2 + (data[j + 1] & 0xFF);
                 }
             }
@@ -382,109 +321,109 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         return null;
     }
 
-    // ── Payment submission ─────────────────────────────────────────────────
+    // ── Payment submission ────────────────────────────────────────────────
 
     private void processPayment() {
         String amountStr = etAmount.getText() != null ? etAmount.getText().toString().trim() : "";
-        if (amountStr.isEmpty() || Double.parseDouble(amountStr) <= 0) {
-            Toast.makeText(this, "Enter a valid amount", Toast.LENGTH_SHORT).show();
+        double amount;
+        try {
+            amount = Double.parseDouble(amountStr);
+            if (amount < 0.50) throw new NumberFormatException();
+        } catch (NumberFormatException e) {
+            Toast.makeText(this, "Enter a valid amount (minimum 0.50)", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        double amount = Double.parseDouble(amountStr);
-        String currency = (String) spinnerCurrency.getSelectedItem();
-        String mcc = selectedMcc();
         String serverUrl = mPrefs.getString(getString(R.string.pref_server_url),
                 BuildConfig.SERVER_BASE_URL);
-        String merchantKey = mPrefs.getString(getString(R.string.pref_merchant_key), "");
-        String terminalId  = mPrefs.getString(getString(R.string.pref_terminal_id), "TERM_POS_001");
+        if (serverUrl == null || serverUrl.trim().isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Server not configured")
+                    .setMessage("Go to Settings and enter the server URL.")
+                    .setPositiveButton("Settings", (d, w) ->
+                            startActivity(new Intent(this, SettingsActivity.class)))
+                    .setNegativeButton("Cancel", null).show();
+            return;
+        }
 
-        EmvCardReader.CardData card = mCardData;
+        final String currency    = (String) spinnerCurrency.getSelectedItem();
+        final String mcc         = selectedMcc();
+        final String merchantKey = mPrefs.getString(getString(R.string.pref_merchant_key), "");
+        final String terminalId  = mPrefs.getString(getString(R.string.pref_terminal_id), "TERM_POS_001");
+        final EmvCardReader.CardData card = mCardData;
+        final double finalAmount  = amount;
+        final String finalUrl     = serverUrl;
 
         mPaymentInProgress = true;
         btnCharge.setEnabled(false);
-        setTapStatus("Processing payment…", "#F59E0B");
+        setTapStatus("Processing…", "#F59E0B");
         resultCard.setVisibility(View.GONE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        // Save last currency + merchant category
         mPrefs.edit()
                 .putString(getString(R.string.pref_currency), currency)
                 .putString(getString(R.string.pref_mcc), mcc)
                 .apply();
 
-        new Thread(() -> {
-            PrimestackApi api = new PrimestackApi(serverUrl, merchantKey);
-            PrimestackApi.ApiResult result = api.processNfcPayment(
-                    card.pan,
-                    card.lastFour,
-                    card.cardBrand,
-                    card.expiry,
-                    amount,
-                    currency,
-                    card.entryMethod,
-                    terminalId,
-                    card.cryptogram,
-                    mcc
-            );
-
-            mMainHandler.post(() -> showResult(result, amount, currency));
-        }).start();
+        mExecutor.execute(() -> {
+            PrimestackApi        api    = new PrimestackApi(finalUrl, merchantKey);
+            PrimestackApi.ApiResult res = api.processNfcPayment(
+                    card.pan, card.lastFour, card.cardBrand, card.expiry,
+                    finalAmount, currency, card.entryMethod,
+                    terminalId, card.cryptogram, mcc);
+            mMainHandler.post(() -> showResult(res, finalAmount, currency));
+        });
     }
 
-    // ── Result display ─────────────────────────────────────────────────────
+    // ── Result display ────────────────────────────────────────────────────
 
     private void showResult(PrimestackApi.ApiResult result, double amount, String currency) {
         mPaymentInProgress = false;
         resultCard.setVisibility(View.VISIBLE);
 
         if (result.success) {
-            tvResult.setText("✓  " + currency + " " + String.format(Locale.US, "%.2f", amount) + "  APPROVED");
+            tvResult.setText("✓  " + currency + " "
+                    + String.format(Locale.US, "%.2f", amount) + "  APPROVED");
             tvResult.setTextColor(Color.parseColor("#16A34A"));
-            tvTxnId.setText("TXN: " + (result.transactionId != null ? result.transactionId : result.tapSessionId));
+            tvTxnId.setText("TXN: " + (result.transactionId != null
+                    ? result.transactionId : result.tapSessionId));
             setTapStatus("Approved ✓", "#16A34A");
-            log("APPROVED TXN=" + result.transactionId + " MCC="
-                    + (result.mcc != null ? result.mcc : "7011")
-                    + " " + result.processingTimeMs + "ms");
-
-            // Reset after a few seconds
-            mMainHandler.postDelayed(() -> {
-                mCardData = null;
-                btnCharge.setEnabled(false);
-                btnCharge.setText("Tap Card to Charge");
-                tvCardInfo.setVisibility(View.GONE);
-                etAmount.setText("");
-                setTapStatus("Ready — tap card to pay", "#94A3B8");
-                resultCard.setVisibility(View.GONE);
-            }, 4000);
+            log("APPROVED TXN=" + result.transactionId + " " + result.processingTimeMs + "ms");
+            mMainHandler.postDelayed(this::resetForNextTap, RESET_DELAY_MS);
 
         } else if (result.clientSecret != null) {
-            // Server captured the tap and created a PaymentIntent, but it still
-            // needs confirmation (wallet token or Stripe SDK) before money moves.
-            tvResult.setText("⏳  TAP CAPTURED — CONFIRMATION REQUIRED");
+            tvResult.setText("⏳  AWAITING WALLET CONFIRMATION");
             tvResult.setTextColor(Color.parseColor("#F59E0B"));
-            tvTxnId.setText("PI: " + result.paymentIntentId
-                    + "\nConfirm with a Google Pay / Apple Pay token via completeTapPayment()");
-            setTapStatus("Tap captured — awaiting wallet confirmation", "#F59E0B");
-            log("CAPTURED PI=" + result.paymentIntentId + " — confirm via /api/complete-tap-payment");
+            tvTxnId.setText("PI: " + result.paymentIntentId);
+            setTapStatus("Use Google Pay / Apple Pay to confirm", "#F59E0B");
+            log("CAPTURED PI=" + result.paymentIntentId);
+            mMainHandler.postDelayed(() -> btnCharge.setEnabled(mCardData != null), 2000);
 
-            mMainHandler.postDelayed(() -> {
-                btnCharge.setEnabled(mCardData != null);
-            }, 2000);
         } else {
+            String msg = result.message != null ? result.message : "Payment not processed";
             tvResult.setText("✗  DECLINED");
             tvResult.setTextColor(Color.parseColor("#DC2626"));
-            tvTxnId.setText(result.message != null ? result.message : "Payment not processed");
+            tvTxnId.setText(msg);
             setTapStatus("Declined — try again", "#EF4444");
-            log("DECLINED: " + result.message);
-
-            // Re-enable for retry
-            mMainHandler.postDelayed(() -> {
-                btnCharge.setEnabled(mCardData != null);
-            }, 2000);
+            log("DECLINED: " + msg);
+            mMainHandler.postDelayed(() -> btnCharge.setEnabled(mCardData != null), 2000);
         }
     }
 
-    // ── UI helpers ─────────────────────────────────────────────────────────
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    private void resetForNextTap() {
+        mCardData = null;
+        mPaymentInProgress = false;
+        btnCharge.setEnabled(false);
+        btnCharge.setText("Tap Card to Charge");
+        tvCardInfo.setVisibility(View.GONE);
+        etAmount.setText("");
+        resultCard.setVisibility(View.GONE);
+        setTapStatus(mReaderManager.isConnected()
+                ? "Ready — tap card to pay" : "No reader — plug in ACS reader",
+                mReaderManager.isConnected() ? "#94A3B8" : "#EF4444");
+    }
 
     private void setTapStatus(String text, String colorHex) {
         tvTapStatus.setText(text);
@@ -493,20 +432,17 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
     private void postError(String message) {
         mMainHandler.post(() -> {
-            setTapStatus("Error: " + message, "#EF4444");
+            setTapStatus(message, "#EF4444");
             log("ERROR: " + message);
             mCardData = null;
             btnCharge.setEnabled(false);
         });
     }
 
-    private void log(String message) {
+    private void log(String msg) {
         String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         mMainHandler.post(() -> {
-            String current = tvLog.getText().toString();
-            String line = ts + " " + message + "\n";
-            // Keep last 20 lines
-            String[] lines = (line + current).split("\n");
+            String[] lines = (ts + " " + msg + "\n" + tvLog.getText()).split("\n");
             StringBuilder sb = new StringBuilder();
             int start = Math.max(0, lines.length - 20);
             for (int i = start; i < lines.length; i++) sb.append(lines[i]).append("\n");
