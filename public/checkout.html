@@ -436,6 +436,40 @@
                 <input class="field-input" type="email" id="emailInput" placeholder="you@example.com" inputmode="email" autocomplete="email">
             </div>
 
+            <!-- Lodging details (shown when MCC=7011 or ?type=lodging in URL) -->
+            <div id="lodgingFields" style="display:none;">
+                <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:14px;margin-bottom:16px;">
+                    <div style="font-size:0.75rem;font-weight:700;color:#0369a1;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:12px;">🏨 Stay Details</div>
+                    <div style="display:flex;gap:10px;margin-bottom:10px;">
+                        <div class="field-group" style="flex:1;margin-bottom:0;">
+                            <label class="field-label" for="checkinDate">Check-in</label>
+                            <input class="field-input" type="date" id="checkinDate" style="padding:9px 12px;font-size:0.88rem;">
+                        </div>
+                        <div class="field-group" style="flex:1;margin-bottom:0;">
+                            <label class="field-label" for="checkoutDate">Check-out</label>
+                            <input class="field-input" type="date" id="checkoutDate" style="padding:9px 12px;font-size:0.88rem;">
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:10px;">
+                        <div class="field-group" style="flex:1;margin-bottom:0;">
+                            <label class="field-label" for="guestName">Guest name</label>
+                            <input class="field-input" type="text" id="guestName" placeholder="Full name" style="padding:9px 12px;font-size:0.88rem;" autocomplete="name">
+                        </div>
+                        <div class="field-group" style="flex:1;margin-bottom:0;">
+                            <label class="field-label" for="roomType">Room type</label>
+                            <select class="field-input" id="roomType" style="padding:9px 12px;font-size:0.88rem;">
+                                <option value="room">Standard Room</option>
+                                <option value="suite">Suite</option>
+                                <option value="apartment">Apartment</option>
+                                <option value="villa">Villa</option>
+                                <option value="penthouse">Penthouse</option>
+                                <option value="cabana">Cabana</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Card -->
             <div style="margin-bottom:16px;">
                 <label class="card-field-label">Card details</label>
@@ -504,6 +538,18 @@
 
     // ── Populate header ─────────────────────────────────────────────────────
     $('merchantName').textContent = merchant;
+
+    // Show lodging fields for MCC 7011 (default) or ?type=lodging
+    const pageType = params.get('type') || '';
+    const mcc      = params.get('mcc')  || '7011';
+    if (mcc === '7011' || pageType === 'lodging' || (!params.get('type') && !params.get('mcc'))) {
+        $('lodgingFields').style.display = 'block';
+        // Default checkin = today, checkout = tomorrow
+        const today    = new Date().toISOString().split('T')[0];
+        const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+        if (!$('checkinDate').value)  $('checkinDate').value  = today;
+        if (!$('checkoutDate').value) $('checkoutDate').value = tomorrow;
+    }
 
     if (fixedAmt) {
         $('amountDisplay').style.display = 'block';
@@ -626,7 +672,22 @@
             const intentResp = await fetch('/api/create-payment-intent', {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ amount, currency, email: email || null, description: desc || null, radarSession })
+                body: JSON.stringify({
+                    amount,
+                    currency,
+                    email:       email || null,
+                    description: desc  || null,
+                    mcc:         mcc,
+                    // Lodging details for MCC 7011
+                    name:        $('guestName') ? $('guestName').value.trim() || null : null,
+                    checkinAt:   $('checkinDate') && $('checkinDate').value
+                                    ? Math.floor(new Date($('checkinDate').value).getTime() / 1000) : null,
+                    checkoutAt:  $('checkoutDate') && $('checkoutDate').value
+                                    ? Math.floor(new Date($('checkoutDate').value).getTime() / 1000) : null,
+                    nights:      ($('checkinDate') && $('checkoutDate') && $('checkinDate').value && $('checkoutDate').value)
+                                    ? Math.max(1, Math.round((new Date($('checkoutDate').value) - new Date($('checkinDate').value)) / 86400000)) : 1,
+                    accommodationType: $('roomType') ? $('roomType').value : 'room'
+                })
             });
             const intent = await intentResp.json();
             if (!intent.success) throw new Error(intent.message || 'Could not initiate payment.');

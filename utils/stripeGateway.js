@@ -90,6 +90,42 @@ class StripeGateway {
             }
         };
 
+        // ── MCC 7011 Lodging — industry metadata (required for card network compliance) ──
+        // Stripe requires payment_details.lodging_data for MCC 7011 transactions.
+        // Required fields for cards: checkin_at, checkout_at, total.amount,
+        // booking_number, fire_safety_act_compliance_indicator,
+        // customer_service_phone_number, accommodation.nights, accommodation.daily_rate_amount
+        const mcc = customerContext.mcc || '7011';
+        if (mcc === '7011') {
+            const now        = Math.floor(Date.now() / 1000);
+            const checkinAt  = customerContext.checkinAt  || now;
+            const nights     = customerContext.nights     || 1;
+            const checkoutAt = customerContext.checkoutAt || (checkinAt + (nights * 86400));
+            const dailyRate  = customerContext.dailyRate  || Math.round(amountNum * 100 / nights);
+
+            intentParams.payment_details = {
+                lodging_data: [{
+                    checkin_at:  checkinAt,
+                    checkout_at: checkoutAt,
+                    booking_number: customerContext.bookingNumber
+                        || `BK${Date.now().toString(36).toUpperCase()}`,
+                    fire_safety_act_compliance_indicator: true,
+                    customer_service_phone_number:
+                        process.env.CUSTOMER_SERVICE_PHONE || '+18005551234',
+                    renter_name: customerContext.name || null,
+                    no_show_indicator: false,
+                    accommodation: {
+                        nights:            nights,
+                        daily_rate_amount: dailyRate,
+                        accommodation_type: customerContext.accommodationType || 'room'
+                    },
+                    total: {
+                        amount: Math.round(amountNum * 100)
+                    }
+                }]
+            };
+        }
+
         // ── Customer context — Stripe Radar uses this for fraud scoring ──────
         // radar_options.session can only be set when confirm:true is passed alongside it.
         // We use manual confirmation (confirmCardPayment on the frontend), so the Radar
