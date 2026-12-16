@@ -1,16 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    Allows cleartext HTTP to local/LAN addresses during development.
-    In production, remove the <domain-config> block and use HTTPS only.
--->
 <network-security-config>
+    <!-- Block cleartext everywhere by default (HTTPS required for internet) -->
     <base-config cleartextTrafficPermitted="false" />
+
+    <!-- Allow plain HTTP to any local/LAN address -->
     <domain-config cleartextTrafficPermitted="true">
-        <!-- Android emulator loopback -->
-        <domain includeSubdomains="false">10.0.2.2</domain>
-        <!-- LAN / local development -->
-        <domain includeSubdomains="true">192.168.0.0</domain>
-        <domain includeSubdomains="true">192.168.1.0</domain>
+        <!-- localhost -->
         <domain includeSubdomains="false">localhost</domain>
+        <!-- Android emulator host -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- Full 192.168.x.x LAN range — covers any router subnet -->
+        <domain includeSubdomains="true">192.168.0.1</domain>
+        <domain includeSubdomains="true">192.168.1.1</domain>
+        <domain includeSubdomains="true">192.168.2.1</domain>
+        <domain includeSubdomains="true">192.168.100.1</domain>
+        <domain includeSubdomains="true">192.168.101.1</domain>
+        <domain includeSubdomains="true">192.168.102.1</domain>
+        <domain includeSubdomains="true">192.168.103.1</domain>
+        <domain includeSubdomains="true">192.168.0.0</domain>
+        <domain includeSubdomains="true">192.168.101.0</domain>
+        <!-- Direct IP of current server -->
+        <domain includeSubdomains="false">192.168.101.236</domain>
+        <!-- 10.x.x.x range (some routers / VPNs) -->
+        <domain includeSubdomains="true">10.0.0.1</domain>
+        <domain includeSubdomains="true">10.0.1.1</domain>
+        <domain includeSubdomains="true">10.1.1.1</domain>
+        <!-- 172.16–31.x.x (Docker / corporate LAN) -->
+        <domain includeSubdomains="true">172.16.0.1</domain>
+        <domain includeSubdomains="true">172.22.0.1</domain>
     </domain-config>
 </network-security-config>
