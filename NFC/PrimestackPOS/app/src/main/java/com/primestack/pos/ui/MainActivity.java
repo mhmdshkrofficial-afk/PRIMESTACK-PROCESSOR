@@ -1,9 +1,13 @@
 package com.primestack.pos.ui;
 
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
+import android.nfc.tech.IsoDep;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,27 +36,41 @@ import com.primestack.pos.nfc.EmvCardReader;
 import com.primestack.pos.network.PrimestackApi;
 
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * MainActivity — PRIMESTACK POS Terminal
+ *
+ * Supports two NFC modes:
+ *  1. Phone built-in NFC  — customer taps card directly on phone
+ *  2. ACS USB reader      — customer taps card on external ACR122U reader
+ *
+ * Phone NFC is used automatically when available.
+ * USB reader is used when plugged in via OTG.
+ */
 public class MainActivity extends AppCompatActivity implements AcsReaderManager.ReaderListener {
 
     private static final String TAG            = "POS";
     private static final int    RESET_DELAY_MS = 5000;
 
-    // Views
+    // ── Views ─────────────────────────────────────────────────────────────
     private TextView tvReaderStatus, tvReaderName, tvTapStatus, tvCardInfo,
                      tvResult, tvTxnId, tvLog;
     private View     readerStatusDot, resultCard;
     private com.google.android.material.textfield.TextInputEditText etAmount;
     private Spinner  spinnerCurrency, spinnerMcc;
     private GridLayout mccGrid;
-    private com.google.android.material.button.MaterialButton btnCharge;
-    private com.google.android.material.button.MaterialButton btnScanReader;
+    private com.google.android.material.button.MaterialButton btnCharge, btnScanReader;
 
-    // State
+    // ── NFC (phone built-in) ───────────────────────────────────────────────
+    private NfcAdapter mNfcAdapter;
+    private PendingIntent mNfcPendingIntent;
+
+    // ── State ──────────────────────────────────────────────────────────────
     private AcsReaderManager      mReaderManager;
     private SharedPreferences     mPrefs;
     private final Handler         mMainHandler = new Handler(Looper.getMainLooper());
@@ -75,13 +93,181 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         setupMccGrid();
         setupClickListeners();
         setupBackPress();
+        initPhoneNfc();
 
+        // USB reader manager (works alongside phone NFC)
         mReaderManager = AcsReaderManager.getInstance(this);
         mReaderManager.setListener(this);
     }
 
-    @Override protected void onResume()  { super.onResume();  mReaderManager.registerReceiver(); }
-    @Override protected void onDestroy() { super.onDestroy(); mReaderManager.unregisterReceiver(); mExecutor.shutdown(); }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        mReaderManager.registerReceiver();
+        // Enable phone NFC foreground dispatch
+        if (mNfcAdapter != null && mNfcAdapter.isEnabled()) {
+            mNfcAdapter.enableForegroundDispatch(this, mNfcPendingIntent, null, null);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mNfcAdapter != null) {
+            mNfcAdapter.disableForegroundDispatch(this);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        mReaderManager.unregisterReceiver();
+        mExecutor.shutdown();
+    }
+
+    // Handle NFC tag discovered via phone NFC
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String action = intent.getAction();
+        if (NfcAdapter.ACTION_TECH_DISCOVERED.equals(action)
+                || NfcAdapter.ACTION_TAG_DISCOVERED.equals(action)) {
+            Tag tag = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
+            if (tag != null) {
+                handlePhoneNfcTag(tag);
+            }
+        }
+    }
+
+    // ── Phone NFC init ─────────────────────────────────────────────────────
+
+    private void initPhoneNfc() {
+        mNfcAdapter = NfcAdapter.getDefaultAdapter(this);
+        if (mNfcAdapter == null) {
+            log("Phone NFC: not available");
+            return;
+        }
+        if (!mNfcAdapter.isEnabled()) {
+            log("Phone NFC: disabled in settings");
+            Toast.makeText(this, "Enable NFC in phone settings for tap payments", Toast.LENGTH_LONG).show();
+        } else {
+            log("Phone NFC: ready");
+            // Update status to show phone NFC is available
+            tvReaderStatus.setText("Phone NFC ready — tap card to phone");
+            tvReaderStatus.setTextColor(Color.parseColor("#16A34A"));
+            readerStatusDot.setBackgroundResource(R.drawable.dot_green);
+            setTapStatus("Tap card directly on phone", "#94A3B8");
+            btnScanReader.setVisibility(View.GONE);
+        }
+
+        // Pending intent for foreground dispatch
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE;
+        mNfcPendingIntent = PendingIntent.getActivity(
+                this, 0,
+                new Intent(this, getClass()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                flags);
+    }
+
+    // ── Handle card tap via phone NFC ──────────────────────────────────────
+
+    private void handlePhoneNfcTag(Tag tag) {
+        if (mPaymentInProgress) return;
+
+        mMainHandler.post(() -> {
+            setTapStatus("Reading card…", "#F59E0B");
+            tvCardInfo.setVisibility(View.GONE);
+            resultCard.setVisibility(View.GONE);
+            log("Card tapped on phone NFC");
+        });
+
+        mExecutor.execute(() -> {
+            IsoDep isoDep = IsoDep.get(tag);
+            if (isoDep == null) {
+                postError("Card not supported — use a contactless payment card");
+                return;
+            }
+            try {
+                isoDep.connect();
+                isoDep.setTimeout(5000);
+                readEmvFromIsoDep(isoDep);
+            } catch (Exception e) {
+                Log.e(TAG, "Phone NFC read error", e);
+                postError("Could not read card — tap again");
+            } finally {
+                try { isoDep.close(); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private void readEmvFromIsoDep(IsoDep isoDep) throws Exception {
+        // SELECT PPSE
+        byte[] resp = isoDep.transceive(EmvCardReader.SELECT_PPSE);
+        if (!EmvCardReader.isSuccess(resp, resp.length)) {
+            postError("PPSE failed — try again"); return;
+        }
+
+        byte[] aid   = extractFirstAid(resp, resp.length);
+        String brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : null;
+
+        // Fallback AIDs
+        if (aid == null) {
+            String[][] fallbacks = {
+                {EmvCardReader.AID_VISA,       "Visa"},
+                {EmvCardReader.AID_MASTERCARD, "Mastercard"},
+                {EmvCardReader.AID_AMEX,       "Amex"},
+                {EmvCardReader.AID_DISCOVER,   "Discover"}
+            };
+            for (String[] fb : fallbacks) {
+                byte[] r = isoDep.transceive(EmvCardReader.buildSelectAid(EmvCardReader.hexToBytes(fb[0])));
+                if (EmvCardReader.isSuccess(r, r.length)) {
+                    aid = EmvCardReader.hexToBytes(fb[0]); brand = fb[1]; break;
+                }
+            }
+        }
+        if (aid == null) { postError("No payment app on card"); return; }
+
+        // SELECT AID
+        resp = isoDep.transceive(EmvCardReader.buildSelectAid(aid));
+        if (!EmvCardReader.isSuccess(resp, resp.length)) { postError("AID select failed"); return; }
+        log("AID: " + brand);
+
+        // GET PROCESSING OPTIONS
+        resp = isoDep.transceive(EmvCardReader.GET_PROCESSING_OPTIONS);
+        if (!EmvCardReader.isSuccess(resp, resp.length)) { postError("GPO failed"); return; }
+
+        // Accumulate TLV
+        byte[] allTlv = new byte[8192];
+        int total = 0;
+        System.arraycopy(resp, 0, allTlv, 0, resp.length); total += resp.length;
+
+        for (int sfi = 1; sfi <= 10; sfi++) {
+            for (int rec = 1; rec <= 8; rec++) {
+                try {
+                    byte[] rr = isoDep.transceive(EmvCardReader.buildReadRecord(sfi, rec));
+                    if (rr == null || rr.length < 2 || !EmvCardReader.isSuccess(rr, rr.length)) break;
+                    if (total + rr.length <= allTlv.length) {
+                        System.arraycopy(rr, 0, allTlv, total, rr.length); total += rr.length;
+                    }
+                } catch (Exception e) { break; }
+            }
+        }
+
+        EmvCardReader.CardData card = EmvCardReader.parseCardData(allTlv, total, brand);
+        if (card.pan == null) { postError("Could not read card — tap again"); return; }
+
+        mCardData = card;
+        final String bf = (brand != null) ? brand : "Card";
+        final String lf = card.lastFour;
+        log("Card: " + bf + " ****" + lf);
+
+        mMainHandler.post(() -> {
+            setTapStatus("Card ready — press Charge", "#16A34A");
+            tvCardInfo.setText(bf + " ****" + lf);
+            tvCardInfo.setVisibility(View.VISIBLE);
+            btnCharge.setEnabled(true);
+            btnCharge.setText("Charge " + bf + " ****" + lf);
+        });
+    }
 
     // ── View binding ──────────────────────────────────────────────────────
 
@@ -104,12 +290,11 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         tvLog.setMovementMethod(new ScrollingMovementMethod());
     }
 
-    // ── Currency spinner ──────────────────────────────────────────────────
+    // ── Spinners ──────────────────────────────────────────────────────────
 
     private void setupCurrencySpinner() {
         String[] currencies = getResources().getStringArray(R.array.currency_codes);
-        ArrayAdapter<String> a = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, currencies);
+        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, currencies);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerCurrency.setAdapter(a);
         String saved = mPrefs.getString(getString(R.string.pref_currency), "AED");
@@ -117,52 +302,35 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             if (currencies[i].equals(saved)) { spinnerCurrency.setSelection(i); break; }
     }
 
-    // ── MCC grid — all business types visible as tappable chips ──────────
-
     private void setupMccGrid() {
         String[] mccCodes  = getResources().getStringArray(R.array.mcc_codes);
         String[] mccLabels = getResources().getStringArray(R.array.mcc_labels);
 
-        // Restore saved MCC
         String savedMcc = mPrefs.getString(getString(R.string.pref_mcc), PrimestackApi.DEFAULT_MCC);
         for (int i = 0; i < mccCodes.length; i++)
             if (mccCodes[i].equals(savedMcc)) { mSelectedMccIndex = i; break; }
 
-        // Also keep the hidden spinner in sync (used by selectedMcc())
-        ArrayAdapter<String> sa = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, mccLabels);
+        ArrayAdapter<String> sa = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, mccLabels);
         spinnerMcc.setAdapter(sa);
         spinnerMcc.setSelection(mSelectedMccIndex);
 
-        int dp4  = dp(4);
-        int dp8  = dp(8);
-        int dp6  = dp(6);
-
         mccGrid.removeAllViews();
-
         for (int i = 0; i < mccLabels.length; i++) {
             final int idx = i;
-
-            // Outer frame for padding / margin
             FrameLayout chip = new FrameLayout(this);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width  = 0;
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.width = 0; lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f);
             lp.rowSpec    = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            lp.setMargins(dp4, dp4, dp4, dp4);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             chip.setLayoutParams(lp);
 
-            // Inner text view
             TextView tv = new TextView(this);
             tv.setText(mccLabels[i]);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(dp8, dp6, dp8, dp6);
-            tv.setTypeface(null, Typeface.NORMAL);
-            tv.setLines(2);
-            tv.setMinLines(2);
-
+            tv.setPadding(dp(8), dp(6), dp(8), dp(6));
+            tv.setLines(2); tv.setMinLines(2);
             if (i == mSelectedMccIndex) {
                 tv.setBackgroundColor(Color.parseColor("#2563EB"));
                 tv.setTextColor(Color.WHITE);
@@ -171,7 +339,6 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                 tv.setBackgroundColor(Color.parseColor("#1E293B"));
                 tv.setTextColor(Color.parseColor("#94A3B8"));
             }
-
             chip.addView(tv);
             chip.setOnClickListener(v -> selectMcc(idx));
             mccGrid.addView(chip);
@@ -180,17 +347,11 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
 
     private void selectMcc(int idx) {
         String[] mccCodes = getResources().getStringArray(R.array.mcc_codes);
-
         mSelectedMccIndex = idx;
         spinnerMcc.setSelection(idx);
         mPrefs.edit().putString(getString(R.string.pref_mcc), mccCodes[idx]).apply();
-
-        // Refresh chip colours
-        int dp6 = dp(6);
-        int dp8 = dp(8);
         for (int i = 0; i < mccGrid.getChildCount(); i++) {
-            FrameLayout chip = (FrameLayout) mccGrid.getChildAt(i);
-            TextView    tv   = (TextView) chip.getChildAt(0);
+            TextView tv = (TextView) ((FrameLayout) mccGrid.getChildAt(i)).getChildAt(0);
             if (i == idx) {
                 tv.setBackgroundColor(Color.parseColor("#2563EB"));
                 tv.setTextColor(Color.WHITE);
@@ -219,22 +380,15 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         findViewById(R.id.btnSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
 
-        btnScanReader.setOnClickListener(v -> {
-            setTapStatus("Scanning for USB reader...", "#F59E0B");
-            mReaderManager.scanForAttachedReaders();
-            Toast.makeText(this, "Scanning for USB reader — plug in ACS reader if not connected", Toast.LENGTH_LONG).show();
-        });
-
         btnCharge.setOnClickListener(v -> {
             if (mCardData != null && !mPaymentInProgress) processPayment();
         });
 
-        findViewById(R.id.tapArea).setOnClickListener(v -> {
-            if (!mReaderManager.isConnected()) {
-                Toast.makeText(this, "Connect the ACS reader first", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            resetForNextTap();
+        findViewById(R.id.tapArea).setOnClickListener(v -> resetForNextTap());
+
+        btnScanReader.setOnClickListener(v -> {
+            mReaderManager.scanForAttachedReaders();
+            Toast.makeText(this, "Scanning for USB reader…", Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -242,8 +396,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (mPaymentInProgress) {
-                    Toast.makeText(MainActivity.this,
-                            "Payment in progress — please wait", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "Payment in progress — please wait", Toast.LENGTH_SHORT).show();
                 } else {
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle("Exit POS")
@@ -255,34 +408,43 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         });
     }
 
-    // ── AcsReaderManager.ReaderListener ──────────────────────────────────
+    // ── AcsReaderManager.ReaderListener (USB reader) ──────────────────────
 
     @Override
     public void onReaderConnected(String readerName) {
         mMainHandler.post(() -> {
-            tvReaderStatus.setText(getString(R.string.label_reader_connected));
+            tvReaderStatus.setText("USB Reader: " + readerName);
             tvReaderStatus.setTextColor(Color.parseColor("#16A34A"));
             tvReaderName.setText(readerName);
             tvReaderName.setVisibility(View.VISIBLE);
             readerStatusDot.setBackgroundResource(R.drawable.dot_green);
-            setTapStatus("Reader ready — tap card to pay", "#94A3B8");
+            setTapStatus("Tap card on USB reader", "#94A3B8");
             btnScanReader.setVisibility(View.GONE);
-            log("Reader: " + readerName);
+            log("USB Reader: " + readerName);
         });
     }
 
     @Override
     public void onReaderDisconnected() {
         mMainHandler.post(() -> {
-            tvReaderStatus.setText(getString(R.string.label_reader_disconnected));
-            tvReaderStatus.setTextColor(Color.parseColor("#EF4444"));
+            // Fall back to phone NFC if available
+            if (mNfcAdapter != null && mNfcAdapter.isEnabled()) {
+                tvReaderStatus.setText("Phone NFC ready");
+                tvReaderStatus.setTextColor(Color.parseColor("#16A34A"));
+                readerStatusDot.setBackgroundResource(R.drawable.dot_green);
+                setTapStatus("Tap card directly on phone", "#94A3B8");
+                btnScanReader.setVisibility(View.GONE);
+            } else {
+                tvReaderStatus.setText(getString(R.string.label_reader_disconnected));
+                tvReaderStatus.setTextColor(Color.parseColor("#EF4444"));
+                readerStatusDot.setBackgroundResource(R.drawable.dot_grey);
+                setTapStatus("No reader — plug in ACS reader or enable NFC", "#EF4444");
+                btnScanReader.setVisibility(View.VISIBLE);
+            }
             tvReaderName.setVisibility(View.GONE);
-            readerStatusDot.setBackgroundResource(R.drawable.dot_grey);
-            setTapStatus("No reader — plug in ACS reader", "#EF4444");
-            btnScanReader.setVisibility(View.VISIBLE);
             mCardData = null;
             btnCharge.setEnabled(false);
-            log("Reader disconnected");
+            log("USB Reader disconnected");
         });
     }
 
@@ -292,30 +454,23 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             setTapStatus("Reading card…", "#F59E0B");
             tvCardInfo.setVisibility(View.GONE);
             resultCard.setVisibility(View.GONE);
-            log("Card detected on slot " + slotNum);
         });
-        mExecutor.execute(() -> readEmvCard(slotNum));
+        mExecutor.execute(() -> readEmvFromUsb(slotNum));
     }
 
-    @Override
-    public void onCardRemoved(int slotNum) {
+    @Override public void onCardRemoved(int slotNum) {
         mMainHandler.post(() -> {
-            if (!mPaymentInProgress)
-                setTapStatus("Card removed — tap again to pay", "#94A3B8");
+            if (!mPaymentInProgress) setTapStatus("Card removed — tap again", "#94A3B8");
         });
     }
 
-    @Override
-    public void onError(String message) {
-        mMainHandler.post(() -> {
-            setTapStatus("Error: " + message, "#EF4444");
-            log("ERROR: " + message);
-        });
+    @Override public void onError(String message) {
+        mMainHandler.post(() -> { setTapStatus("Error: " + message, "#EF4444"); log("ERROR: " + message); });
     }
 
-    // ── EMV card reading ──────────────────────────────────────────────────
+    // ── EMV read via USB reader ───────────────────────────────────────────
 
-    private void readEmvCard(int slotNum) {
+    private void readEmvFromUsb(int slotNum) {
         byte[] response = new byte[258];
         int len;
         try {
@@ -323,53 +478,38 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             if (atr == null) { postError("Failed to power on card"); return; }
 
             len = mReaderManager.transmit(slotNum, EmvCardReader.SELECT_PPSE, response);
-            if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                postError("PPSE select failed — tap again"); return;
-            }
+            if (len < 0 || !EmvCardReader.isSuccess(response, len)) { postError("PPSE failed — tap again"); return; }
 
             byte[] aid   = extractFirstAid(response, len);
             String brand = (aid != null) ? EmvCardReader.brandFromAid(aid) : null;
 
             if (aid == null) {
                 String[][] fallbacks = {
-                    {EmvCardReader.AID_VISA,       "Visa"},
-                    {EmvCardReader.AID_MASTERCARD, "Mastercard"},
-                    {EmvCardReader.AID_AMEX,       "Amex"},
-                    {EmvCardReader.AID_DISCOVER,   "Discover"}
+                    {EmvCardReader.AID_VISA, "Visa"}, {EmvCardReader.AID_MASTERCARD, "Mastercard"},
+                    {EmvCardReader.AID_AMEX, "Amex"}, {EmvCardReader.AID_DISCOVER, "Discover"}
                 };
                 for (String[] fb : fallbacks) {
                     byte[] fbAid = EmvCardReader.hexToBytes(fb[0]);
-                    int    r     = mReaderManager.transmit(slotNum,
-                                       EmvCardReader.buildSelectAid(fbAid), response);
-                    if (r > 0 && EmvCardReader.isSuccess(response, r)) {
-                        aid = fbAid; brand = fb[1]; break;
-                    }
+                    int r = mReaderManager.transmit(slotNum, EmvCardReader.buildSelectAid(fbAid), response);
+                    if (r > 0 && EmvCardReader.isSuccess(response, r)) { aid = fbAid; brand = fb[1]; break; }
                 }
             }
-            if (aid == null) { postError("No payment application on card"); return; }
+            if (aid == null) { postError("No payment app on card"); return; }
 
             len = mReaderManager.transmit(slotNum, EmvCardReader.buildSelectAid(aid), response);
-            if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                postError("AID select failed"); return;
-            }
+            if (len < 0 || !EmvCardReader.isSuccess(response, len)) { postError("AID select failed"); return; }
 
             len = mReaderManager.transmit(slotNum, EmvCardReader.GET_PROCESSING_OPTIONS, response);
-            if (len < 0 || !EmvCardReader.isSuccess(response, len)) {
-                postError("GPO failed"); return;
-            }
+            if (len < 0 || !EmvCardReader.isSuccess(response, len)) { postError("GPO failed"); return; }
 
-            byte[] allTlv = new byte[8192];
-            int    total  = 0;
+            byte[] allTlv = new byte[8192]; int total = 0;
             if (len > 0) { System.arraycopy(response, 0, allTlv, 0, len); total = len; }
 
             for (int sfi = 1; sfi <= 10; sfi++) {
                 for (int rec = 1; rec <= 8; rec++) {
-                    int rl = mReaderManager.transmit(slotNum,
-                                 EmvCardReader.buildReadRecord(sfi, rec), response);
+                    int rl = mReaderManager.transmit(slotNum, EmvCardReader.buildReadRecord(sfi, rec), response);
                     if (rl < 2 || !EmvCardReader.isSuccess(response, rl)) break;
-                    if (total + rl <= allTlv.length) {
-                        System.arraycopy(response, 0, allTlv, total, rl); total += rl;
-                    }
+                    if (total + rl <= allTlv.length) { System.arraycopy(response, 0, allTlv, total, rl); total += rl; }
                 }
             }
 
@@ -379,7 +519,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             mCardData = card;
             final String bf = (brand != null) ? brand : "Card";
             final String lf = card.lastFour;
-            log("Card: " + bf + " ****" + lf);
+            log("USB Card: " + bf + " ****" + lf);
             mMainHandler.post(() -> {
                 setTapStatus("Card ready — press Charge", "#16A34A");
                 tvCardInfo.setText(bf + " ****" + lf);
@@ -388,7 +528,7 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
                 btnCharge.setText("Charge " + bf + " ****" + lf);
             });
         } catch (Exception e) {
-            Log.e(TAG, "EMV read error", e);
+            Log.e(TAG, "USB EMV error", e);
             postError("Card read error — tap again");
         }
     }
@@ -428,40 +568,27 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             return;
         }
 
-        String serverUrl = mPrefs.getString(getString(R.string.pref_server_url),
-                BuildConfig.SERVER_BASE_URL);
-        if (serverUrl == null || serverUrl.trim().isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Server not configured")
-                    .setMessage("Go to Settings and enter the server URL.")
-                    .setPositiveButton("Settings", (d, w) ->
-                            startActivity(new Intent(this, SettingsActivity.class)))
-                    .setNegativeButton("Cancel", null).show();
-            return;
-        }
-
+        String serverUrl = mPrefs.getString(getString(R.string.pref_server_url), BuildConfig.SERVER_BASE_URL);
         final String currency    = (String) spinnerCurrency.getSelectedItem();
         final String mcc         = selectedMcc();
         final String merchantKey = mPrefs.getString(getString(R.string.pref_merchant_key), "");
         final String terminalId  = mPrefs.getString(getString(R.string.pref_terminal_id), "TERM_POS_001");
         final EmvCardReader.CardData card = mCardData;
-        final double finalAmount  = amount;
-        final String finalUrl     = serverUrl;
+        final double finalAmount = amount;
+        final String finalUrl    = serverUrl;
 
         mPaymentInProgress = true;
         btnCharge.setEnabled(false);
         setTapStatus("Processing…", "#F59E0B");
         resultCard.setVisibility(View.GONE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
         mPrefs.edit().putString(getString(R.string.pref_currency), currency).apply();
 
         mExecutor.execute(() -> {
-            PrimestackApi           api = new PrimestackApi(finalUrl, merchantKey);
+            PrimestackApi api = new PrimestackApi(finalUrl, merchantKey);
             PrimestackApi.ApiResult res = api.processNfcPayment(
                     card.pan, card.lastFour, card.cardBrand, card.expiry,
-                    finalAmount, currency, card.entryMethod,
-                    terminalId, card.cryptogram, mcc);
+                    finalAmount, currency, card.entryMethod, terminalId, card.cryptogram, mcc);
             mMainHandler.post(() -> showResult(res, finalAmount, currency));
         });
     }
@@ -473,15 +600,12 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         resultCard.setVisibility(View.VISIBLE);
 
         if (result.success) {
-            tvResult.setText("✓  " + currency + " "
-                    + String.format(Locale.US, "%.2f", amount) + "  APPROVED");
+            tvResult.setText("✓  " + currency + " " + String.format(Locale.US, "%.2f", amount) + "  APPROVED");
             tvResult.setTextColor(Color.parseColor("#16A34A"));
-            tvTxnId.setText(result.transactionId != null
-                    ? result.transactionId : result.tapSessionId);
+            tvTxnId.setText(result.transactionId != null ? result.transactionId : result.tapSessionId);
             setTapStatus("Approved ✓", "#16A34A");
             log("APPROVED TXN=" + result.transactionId + " " + result.processingTimeMs + "ms");
             mMainHandler.postDelayed(this::resetForNextTap, RESET_DELAY_MS);
-
         } else if (result.clientSecret != null) {
             tvResult.setText("⏳  AWAITING WALLET CONFIRMATION");
             tvResult.setTextColor(Color.parseColor("#F59E0B"));
@@ -489,7 +613,6 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
             setTapStatus("Use Google Pay / Apple Pay to confirm", "#F59E0B");
             log("CAPTURED PI=" + result.paymentIntentId);
             mMainHandler.postDelayed(() -> btnCharge.setEnabled(mCardData != null), 2000);
-
         } else {
             String msg = result.message != null ? result.message : "Payment not processed";
             tvResult.setText("✗  DECLINED");
@@ -511,9 +634,13 @@ public class MainActivity extends AppCompatActivity implements AcsReaderManager.
         tvCardInfo.setVisibility(View.GONE);
         etAmount.setText("");
         resultCard.setVisibility(View.GONE);
-        setTapStatus(mReaderManager.isConnected()
-                ? "Tap card to pay" : "No reader — plug in ACS reader",
-                mReaderManager.isConnected() ? "#94A3B8" : "#EF4444");
+
+        boolean phoneNfcReady = mNfcAdapter != null && mNfcAdapter.isEnabled();
+        boolean usbReady      = mReaderManager.isConnected();
+
+        if (usbReady)         setTapStatus("Tap card on USB reader", "#94A3B8");
+        else if (phoneNfcReady) setTapStatus("Tap card directly on phone", "#94A3B8");
+        else                  setTapStatus("No reader — plug in ACS reader or enable NFC", "#EF4444");
     }
 
     private void setTapStatus(String text, String colorHex) {
